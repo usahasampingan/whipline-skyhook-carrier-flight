@@ -1,4 +1,4 @@
-// Lantern Harbour Whip — make.fun entry program (Node 22).
+// Saltwind Lantern Run v3 — make.fun entry program (Node 22).
 // Copies game/ + screenshots/ beside this file into the output directory and
 // writes dossier.json with the vendored make.fun library, under the scorer's
 // caps. Local run: mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts

@@ -1,7 +1,8 @@
-// main.js — Lantern Harbour Whip: dawn skyhook rescue over the carrier
-// roads. Game state, fixed-step simulation wiring every subsystem (tether,
-// aero, fuel, damage, ATC, cargo, deck/ILS, weather, rivals, the 12-shift
-// harbour dispatch season), 5 modes, menu/briefing/debrief,
+// main.js — Saltwind Lantern Run v3, storm-season skyhook courier. Game
+// state, fixed-step simulation wiring every subsystem (tether, aero, fuel,
+// damage, ATC, cargo, deck/ILS, weather, rivals, the 12-shift harbour
+// dispatch season, the 12-lantern chain whose lit legs shelter the courier
+// corridor while the front snuffs them), 5 modes, menu/briefing/debrief,
 // deterministic seed and scripted screenshot scenes (?shot=cover|carrier|
 // rescue|briefing). Rendering: world_terrain_weather_3d + cockpit HUD.
 import { AIRCRAFT, fleetStats } from './aircraft_fleet_8.js';
@@ -18,6 +19,8 @@ import { newDamage, applyOverG, applyTouchdown, applyLightning, applyWakeHit, st
 import { spawnTraffic, stepTrafficCorridors, adfBearing, atcTicker } from './atc_traffic_corridors.js';
 import { newCargo, stepCargoPendulum, releaseCargo } from './cargo_pendulum_mass.js';
 import { newChecklist, stepChecklist, checklistLabel, ilsDeviation, gradeTrap } from './approach_landing_physics.js';
+import { newLanternChain, stepLanternChain, lanternCredits, LANTERN }
+  from './lantern_chain_navigation.js';
 import { makeCamera, drawWorld } from './world_terrain_weather_3d.js';
 import { drawHud, drawMenu, drawBriefing, drawDebrief } from './cockpit_avionics_hud.js';
 import { createInput, pollFlightInput, consumePress } from './input.js';
@@ -38,8 +41,9 @@ const state = {
   tiers: [1, 1, 1, 1, 1], upgradeSel: 0, contractIdx: 0, paused: false, frozen: false,
   showChecklist: true, callout: '', warning: '', msg: '', score: 0, heroSize: 300,
   dispatch: newDispatchSeason(seedBase), dispatchInfo: null, dispatchRecord: null,
+  lanterns: newLanternChain(seedBase), lanternInfo: null,
   camDist: 108, camHeight: 24, camHeadingOff: -0.3, sortieTime: 0, cargoReloadT: 0,
-  stats: { whips: 0, surgeKt: 0, wakeStalls: 0, rescues: 0, slingScore: 0, traps: 0,
+  stats: { whips: 0, surgeKt: 0, wakeStalls: 0, rescues: 0, slingScore: 0, traps: 0, lanterns: 0,
     drops: 0, dropScore: 0, swingDegMax: 40, gates: 0, nearMiss: 0, checklists: 0,
     wireGrade: 0, fuelLeftPct: 0, trimScore: 0, stormSorties: 0 },
 };
@@ -87,6 +91,8 @@ function startSortie(startFuelPct = 0.82) {
     gLoad: 1, surgeKt: 0, cargoKg: 0, headwindKt: 0, crosswindKt: 0, turnRate: 0,
     accelKtSec: 0, ice: 0, t: 0, baseWinchG: a.winchG, baseAdfNm: a.adfNm };
   state.tether = newTether(); state.aero = newAero();
+  state.lanterns = newLanternChain(seedBase + state.sortieIdx);
+  state.lanternInfo = null;
   state.aero.trimDeg = 1.5; state.aero.flapIdx = 1;
   state.fuel = newFuel(a.fuelKg, startFuelPct);
   state.dmg = newDamage(a.hull);
@@ -100,8 +106,8 @@ function startSortie(startFuelPct = 0.82) {
   state.activeChecklist = state.mode === 'deck' ? state.checklistLanding : state.checklistTakeoff;
   state.wx = weatherAt(state.weatherIdx, 0, 0);
   state.adf = null; state.ils = null; state.nearestTraffic = null; state.nearestNm = 9.9;
-  state.atcLine = 'ATC: Lantern Harbour cleared skyhook block FL040-FL080';
-  state.callout = ''; state.warning = ''; state.msg = 'Space near a pylon to latch the skyhook';
+  state.atcLine = 'ATC: Saltwind cleared skyhook block FL040-FL080, lantern chain dark';
+  state.callout = ''; state.warning = ''; state.msg = 'Low pass lights the next lantern · Space near a pylon to latch';
   state.score = 0; state.sortieTime = 0; state.paused = false; state.rescued = false;
   state.objectiveText = objectiveText();
   state.dispatchAdvanced = false; state.dispatchRecord = null;
@@ -116,7 +122,9 @@ function finishSortie(ok, title, line) {
     const golds = contractProgress(state.stats).filter(c => c.grade === 'gold').length;
     const rec = stepDispatchShift(state.dispatch, { ok, score: state.score, golds });
     state.dispatchRecord = rec;
-    state.resultLine += ` · shift ${rec.shiftIdx + 1} paid ${rec.credits} cr, rep ${rec.reputation}, league #${rec.playerRank}`;
+    const lampCr = lanternCredits(state.lanterns);
+    state.resultLine += ` · shift ${rec.shiftIdx + 1} paid ${rec.credits + lampCr} cr`
+      + ` (lanterns ${state.lanterns.litCount}/12 = ${lampCr} cr), rep ${rec.reputation}, league #${rec.playerRank}`;
     refreshDispatch();
   }
   state.stats.fuelLeftPct = fuelPct(state.fuel);
@@ -153,7 +161,26 @@ function stepSim(dt) {
     state.wx.turbulence = Math.min(1, state.wx.turbulence + state.dispatchInfo.turbulenceDelta);
     state.wx.visibilityNm = Math.max(2, state.wx.visibilityNm + state.dispatchInfo.visibilityDeltaNm);
   }
+  // lantern chain: lit legs shelter the corridor (turbulence + shear cut),
+  // the front snuffs lit lanterns, ADF homes on the next dark one
+  const lamp = stepLanternChain(state.lanterns, p,
+    { windKt: state.wx.windKt,
+      frontWindKt: state.dispatchInfo ? state.dispatchInfo.windDeltaKt + 14 : 0 }, dt);
+  state.lanternInfo = lamp;
+  state.stats.lanterns = Math.max(state.stats.lanterns, lamp.litCount);
+  state.wx.turbulence *= lamp.turbulenceMult;
+  if (lamp.event && lamp.event.kind === 'lit') {
+    state.score += LANTERN.scorePerLantern;
+    state.callout = `LANTERN ${lamp.litCount}/12 LIT · ${lamp.event.lantern.name.toUpperCase()}`;
+    state.calloutT = 2.4; audio.playCue('ring');
+    state.msg = lamp.litCount >= 12 ? 'Chain complete — corridor lit end to end'
+      : `Next lantern ${lamp.homing.rangeNm.toFixed(1)} NM — low pass to light it`;
+  } else if (lamp.event && lamp.event.kind === 'snuffed') {
+    state.msg = `Front snuffed ${lamp.event.lantern.name} — relight it or fly the shear`;
+    audio.playCue('warn');
+  }
   const wxd = stepWeatherCell(state.wx, p, dt);
+  wxd.vertGustKt *= lamp.shearMult; // corridor shelter cuts windshear too
   p.headwindKt = wxd.headwindKt; p.crosswindKt = wxd.crosswindKt; p.ice = wxd.icing;
   if (wxd.lightningHit && Math.random() < 0.3) { applyLightning(state.dmg); audio.playCue('warn'); }
   // speed / altitude
@@ -322,6 +349,23 @@ function handleBriefKeys() {
   if (consumePress(input, 'Escape')) state.screen = 'menu';
 }
 
+// Stage the lantern chain around the hero for a screenshot: litCount lit
+// behind/alongside, the next dark one pulsing ahead on the route.
+function stageLanterns(litCount, along0, step, side0, curve) {
+  const p = state.plane;
+  const fwd = { x: Math.sin(p.heading), z: Math.cos(p.heading) };
+  const right = { x: Math.cos(p.heading), z: -Math.sin(p.heading) };
+  state.lanterns.lanterns.forEach((l, i) => {
+    const along = along0 + i * step, side = side0 + Math.sin(i * 0.8) * curve + i * 30;
+    l.x = Math.round(p.x + fwd.x * along + right.x * side);
+    l.z = Math.round(p.z + fwd.z * along + right.z * side);
+    l.y = 96; l.lit = i < litCount; l.burnT = l.lit ? 150 : 0;
+  });
+  state.lanterns.litCount = litCount; state.lanterns.totalLit = litCount;
+  state.lanternInfo = stepLanternChain(state.lanterns, p,
+    { windKt: 20, frontWindKt: 20 }, 0);
+}
+
 // ---- scripted screenshot scenes (deterministic, frozen) ----
 function setupShot(kind) {
   state.frozen = true;
@@ -330,7 +374,10 @@ function setupShot(kind) {
     state.weatherIdx = 4; state.lightIdx = 2; state.tiers = [2, 1, 2, 2, 3];
     state.stats = { ...state.stats, whips: 6, surgeKt: 402, traps: 2, checklists: 3 };
     state.dispatch = simulateDispatchTo(seedBase, 7); // shift 8, rep 54, league #4
-    startSortie(); state.screen = 'brief'; state.t = 4.2; return;
+    startSortie(); state.screen = 'brief'; state.t = 4.2;
+    state.lanterns.lanterns.forEach((l, i) => { l.lit = i < 7; l.burnT = l.lit ? 150 : 0; });
+    state.lanterns.litCount = 7; state.lanterns.totalLit = 7;
+    return;
   }
   if (kind === 'cover') {
     state.modeIdx = 0; state.sortieIdx = 1; state.aircraftIdx = 0;
@@ -370,6 +417,7 @@ function setupShot(kind) {
     state.field.pylons.forEach((py, i) => { if (i > 1) py.z = p.z - 4200; });
     state.adf = { relRad: 0.55, rangeNm: 1.2, inRange: true, signal: 0.9 };
     state.callout = '3.8G WHIP • +195 KT';
+    stageLanterns(7, -430, 335, -540, 330);
     state.objectiveText = 'Skyhook Circuit: 3/5 — latch · whip · release';
     state.atcLine = 'ATC: TRF-04 0.6 NM, Ferry Lane, 2400 FT — traffic in sight';
     state.msg = '';
@@ -390,7 +438,7 @@ function setupShot(kind) {
     // reads as a dark trapezoid narrowing to the bow — stern edge spans
     // x540-804/y452-459, bow x656-749/y345, island top (767,241), hero
     // whole at (640,545) below the stern, nose toward the deck.
-    p.x = d.x + 14; p.y = 78; p.z = d.z - 560; p.heading = 0.03; p.roll = -0.12;
+    p.x = d.x + 14; p.y = 86; p.z = d.z - 640; p.heading = 0.03; p.roll = -0.12;
     p.pitch = 0.03; p.speedKt = 138; p.throttle = 0.58; p.vsiFpm = -640; p.altFt = 764;
     state.aero.gearDown = true; state.aero.flapIdx = 3; state.aero.trimDeg = 2.0; state.aero.aoaDeg = 9;
     state.dmg.hull = Math.round(state.dmg.hullMax * 0.86); state.dmg.cablePct = 91;
@@ -402,6 +450,14 @@ function setupShot(kind) {
     state.adf = { relRad: 0.08, rangeNm: 0.8, inRange: true, signal: 0.95 };
     state.nearestTraffic = state.traffic[0]; state.nearestNm = 1.4;
     state.callout = 'ILS LOCK • ON GLIDESLOPE';
+    state.lanterns.lanterns.forEach((l, i) => {
+      l.x = Math.round(d.x - 300 + Math.sin(i * 0.8) * 60);
+      l.z = Math.round(d.z - 760 + i * 185); l.y = 96;
+      l.lit = i < 11; l.burnT = l.lit ? 150 : 0;
+    });
+    state.lanterns.litCount = 11; state.lanterns.totalLit = 11;
+    state.lanternInfo = stepLanternChain(state.lanterns, p,
+      { windKt: 36, frontWindKt: 28 }, 0);
     state.objectiveText = 'Night Carrier Ops: 0/1 — fly ILS · catch 3-wire';
     state.atcLine = 'ATC: deck pitching, front +14 KT, call the ball';
     state.msg = 'ARRESTOR: WIRE 3 ARMED · SINK 640 FPM';
@@ -450,6 +506,7 @@ function setupShot(kind) {
     state.field.pylons.forEach(py => { py.z = p.z - 4200; });
     state.callout = 'BCN 0.3 NM • HULL 68%';
     state.warning = 'WINCH FATIGUE';
+    stageLanterns(9, -300, 340, -420, 220);
     state.objectiveText = 'Rescue & Deck: 0/1 — home on beacon flare';
     state.atcLine = 'ATC: rescue beacon strong, VEX wake-stalled in your ring';
     state.msg = 'Survivor raft ahead — slow to 130 KT for the sling';

@@ -1,7 +1,10 @@
-// cockpit_avionics_hud.js — artificial horizon + pitch ladder + flight-path
-// vector + AOA tape, speed/altitude tapes, compass, systems panel
-// (fuel/bingo, hull, cable, trim, flap), radar + ADF, ILS needles,
-// checklist panel, ATC ticker, diegetic callouts, menu/briefing/debrief.
+// cockpit_avionics_hud.js — Saltwind Lantern Run v3 cockpit: slim translucent
+// panels so the harbour world stays visible — horizon + pitch ladder +
+// flight-path vector + AOA tape, speed/altitude tapes, compass, systems
+// (fuel/bingo, hull, cable, trim, flap), lantern-chain chip (lit count +
+// ADF homing to the next dark lantern), radar, ILS needles, checklist,
+// ATC ticker, diegetic callouts, menu, briefing with archipelago route map
+// (islands, lantern chain, storm front), debrief.
 // step/check surface: drawHud(), drawMenu(), drawBriefing(), drawDebrief().
 import { AIRCRAFT, UPGRADE_SYSTEMS, UPGRADE_TIERS, fleetStats } from './aircraft_fleet_8.js';
 import { SORTIES, BIOMES } from './sorties_biomes_24.js';
@@ -15,7 +18,7 @@ import { HARBOUR_NAME, DISPATCH_SHIFTS, dispatchForSortie, leagueTable,
   playerRank, repTier, unlockedShifts } from './harbour_dispatch_season_12.js';
 import { drawAircraft } from './world_terrain_weather_3d.js';
 
-const INK = 'rgba(7,14,28,0.78)', LINE = 'rgba(140,220,255,0.55)';
+const INK = 'rgba(7,14,28,0.60)', LINE = 'rgba(140,220,255,0.42)';
 const TXT = '#eaf6ff', DIM = '#9fc6e8', AMBER = '#ffd34d', GREEN = '#7cfc9a', RED = '#ff6a5a';
 function panel(ctx, x, y, w, h, r = 12) {
   ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
@@ -60,14 +63,14 @@ function drawHorizon(ctx, state) {
   ctx.moveTo(fpvX + 13, fpvY); ctx.lineTo(fpvX + 24, fpvY);
   ctx.moveTo(fpvX, fpvY - 13); ctx.lineTo(fpvX, fpvY - 22); ctx.stroke();
   // AOA tape (right of centre)
-  const aoa = state.aero.aoaDeg, tx = cx + 252, ty = cy - 74;
-  panel(ctx, tx, ty, 58, 148, 10);
-  text(ctx, 'AOA', tx + 29, ty + 22, 14, DIM, 'center');
+  const aoa = state.aero.aoaDeg, tx = cx + 258, ty = cy - 70;
+  panel(ctx, tx, ty, 52, 140, 10);
+  text(ctx, 'AOA', tx + 26, ty + 21, 13.5, DIM, 'center');
   const frac = Math.max(0, Math.min(1, aoa / 18));
-  ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.beginPath(); ctx.roundRect(tx + 14, ty + 34, 30, 82, 6); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.beginPath(); ctx.roundRect(tx + 12, ty + 32, 28, 76, 6); ctx.fill();
   ctx.fillStyle = aoa > 13 ? RED : aoa > 10 ? AMBER : GREEN;
-  ctx.beginPath(); ctx.roundRect(tx + 14, ty + 116 - frac * 82, 30, Math.max(5, frac * 82), 6); ctx.fill();
-  text(ctx, `${aoa.toFixed(0)}°`, tx + 29, ty + 140, 19, aoa > 13 ? RED : TXT, 'center', 800);
+  ctx.beginPath(); ctx.roundRect(tx + 12, ty + 108 - frac * 76, 28, Math.max(5, frac * 76), 6); ctx.fill();
+  text(ctx, `${aoa.toFixed(0)}°`, tx + 26, ty + 132, 18, aoa > 13 ? RED : TXT, 'center', 800);
   if (state.aero.stalled) text(ctx, 'STALL', cx, cy - 118, 30, RED, 'center', 900);
   else if (state.aero.buffet > 0.25) text(ctx, 'BUFFET', cx, cy - 118, 21, AMBER, 'center', 900);
 }
@@ -75,12 +78,12 @@ function drawHorizon(ctx, state) {
 function drawTapes(ctx, state) {
   const p = state.plane;
   // compass tape
-  panel(ctx, 440, 14, 400, 40, 10);
+  panel(ctx, 460, 14, 360, 38, 10);
   const hdg = ((p.heading * 180 / Math.PI) % 360 + 360) % 360;
   for (let d = -40; d <= 40; d += 10) {
     const v = ((Math.round(hdg / 10) * 10 + d) % 360 + 360) % 360;
     const x = 640 + (v - hdg > 180 ? v - hdg - 360 : v - hdg < -180 ? v - hdg + 360 : v - hdg) * 4.4;
-    if (x < 452 || x > 828) continue;
+    if (x < 472 || x > 808) continue;
     const label = v === 0 ? 'N' : v === 90 ? 'E' : v === 180 ? 'S' : v === 270 ? 'W' : String(v / 10).padStart(2, '0');
     text(ctx, label, x, 40, 15, v % 90 === 0 ? AMBER : DIM, 'center');
   }
@@ -90,54 +93,54 @@ function drawTapes(ctx, state) {
   text(ctx, `${String(Math.round(hdg)).padStart(3, '0')}°`, 640, 77, 16, TXT, 'center', 800);
   // speed tape (left) + altitude tape (right)
   const tape = (x, title, value, unit, step, fmt) => {
-    panel(ctx, x, 236, 92, 272, 12);
-    text(ctx, title, x + 46, 262, 14, DIM, 'center');
+    panel(ctx, x, 252, 78, 240, 12);
+    text(ctx, title, x + 39, 276, 13, DIM, 'center');
     for (let i = -3; i <= 3; i++) {
       const v = Math.round((value + i * step) / step) * step, y = 372 - (v - value) / step * 34;
-      if (y < 298 || y > 452 || Math.abs(y - 372) < 30) continue; // titles + centre box stay clear
-      text(ctx, fmt(v), x + 46, y + 5, 15, i === 0 ? 'transparent' : DIM, 'center');
+      if (y < 306 || y > 446 || Math.abs(y - 372) < 30) continue; // titles + centre box stay clear
+      text(ctx, fmt(v), x + 39, y + 5, 14.5, i === 0 ? 'transparent' : DIM, 'center');
     }
-    ctx.fillStyle = 'rgba(255,211,77,0.92)'; ctx.beginPath(); ctx.roundRect(x + 8, 352, 76, 40, 8); ctx.fill();
-    text(ctx, fmt(Math.round(value)), x + 46, 379, 24, '#14213a', 'center', 900);
-    text(ctx, unit, x + 46, 500, 13, DIM, 'center');
+    ctx.fillStyle = 'rgba(255,211,77,0.92)'; ctx.beginPath(); ctx.roundRect(x + 6, 353, 66, 38, 8); ctx.fill();
+    text(ctx, fmt(Math.round(value)), x + 39, 379, 22, '#14213a', 'center', 900);
+    text(ctx, unit, x + 39, 482, 13, DIM, 'center');
   };
   tape(18, 'SPEED KT', p.speedKt, '', 20, v => String(v));
-  tape(1170, 'ALT FT', p.altFt, '', 200, v => String(v));
-  text(ctx, `VS ${p.vsiFpm >= 0 ? '+' : ''}${Math.round(p.vsiFpm)} FPM`, 1216, 528, 14,
+  tape(1184, 'ALT FT', p.altFt, '', 200, v => String(v));
+  text(ctx, `VS ${p.vsiFpm >= 0 ? '+' : ''}${Math.round(p.vsiFpm)} FPM`, 1223, 516, 13.5,
     p.vsiFpm < -900 ? RED : DIM, 'center');
-  text(ctx, `G ${state.tether.gLoad.toFixed(1)}`, 64, 528, 16,
+  text(ctx, `G ${state.tether.gLoad.toFixed(1)}`, 57, 516, 15.5,
     state.tether.gLoad > 4.6 ? RED : TXT, 'center', 800);
 }
 
 function drawSystems(ctx, state) {
-  const x = 18, y = 556, w = 308;
-  panel(ctx, x, y, w, 196, 14);
+  const x = 18, y = 576, w = 272;
+  panel(ctx, x, y, w, 176, 14);
   const fp = fuelPct(state.fuel), hull = Math.round(state.dmg.hull / state.dmg.hullMax * 100);
   const cable = Math.round(state.dmg.cablePct);
-  text(ctx, 'SYSTEMS', x + 16, y + 28, 15, DIM);
+  text(ctx, 'SYSTEMS', x + 14, y + 25, 14.5, DIM);
   text(ctx, state.fuel.bingo ? 'BINGO FUEL' : `ENDUR ${enduranceClock(state.fuel)}`,
-    x + w - 16, y + 28, 15, state.fuel.bingo ? RED : GREEN, 'right', 800);
+    x + w - 14, y + 25, 14.5, state.fuel.bingo ? RED : GREEN, 'right', 800);
   const row = (label, pct, val, yy, color) => {
-    text(ctx, label, x + 16, yy + 12, 16, TXT, 'left', 800);
-    bar(ctx, x + 92, yy, 128, pct, color);
-    text(ctx, val, x + w - 16, yy + 12, 16, TXT, 'right', 800);
+    text(ctx, label, x + 14, yy + 11, 15.5, TXT, 'left', 800);
+    bar(ctx, x + 84, yy, 96, pct, color);
+    text(ctx, val, x + w - 14, yy + 11, 15.5, TXT, 'right', 800);
   };
-  row('FUEL', fp, `${fp}% ${enduranceClock(state.fuel)}`, y + 44, fp < 18 ? RED : fp < 35 ? AMBER : GREEN);
-  row('HULL', hull, `${hull}%`, y + 76, hull < 55 ? RED : hull < 75 ? AMBER : GREEN);
-  row('CABLE', cable, `${cable}%`, y + 108, cable < 60 ? RED : cable < 85 ? AMBER : GREEN);
+  row('FUEL', fp, `${fp}% ${enduranceClock(state.fuel)}`, y + 38, fp < 18 ? RED : fp < 35 ? AMBER : GREEN);
+  row('HULL', hull, `${hull}%`, y + 66, hull < 55 ? RED : hull < 75 ? AMBER : GREEN);
+  row('CABLE', cable, `${cable}%`, y + 94, cable < 60 ? RED : cable < 85 ? AMBER : GREEN);
   const trim = state.aero.trimDeg;
-  text(ctx, `TRIM ${trim >= 0 ? '+' : ''}${trim.toFixed(1)}°`, x + 16, y + 152, 17, TXT, 'left', 800);
-  text(ctx, `FLAP ${FLAP_NOTCHES[state.aero.flapIdx].deg}°`, x + 128, y + 152, 17, TXT, 'left', 800);
-  text(ctx, state.aero.gearDown ? 'GEAR ▼' : 'GEAR ▲', x + w - 16, y + 152, 17,
+  text(ctx, `TRIM ${trim >= 0 ? '+' : ''}${trim.toFixed(1)}°`, x + 14, y + 132, 16, TXT, 'left', 800);
+  text(ctx, `FLAP ${FLAP_NOTCHES[state.aero.flapIdx].deg}°`, x + 118, y + 132, 16, TXT, 'left', 800);
+  text(ctx, state.aero.gearDown ? 'GEAR ▼' : 'GEAR ▲', x + w - 14, y + 132, 16,
     state.aero.gearDown ? GREEN : DIM, 'right', 800);
   text(ctx, `FLOW ${state.fuel.flowKgMin.toFixed(0)} KG/MIN · STALL ${state.plane.stallKt} KT`,
-    x + 16, y + 180, 14, DIM);
+    x + 14, y + 158, 13.5, DIM);
 }
 
 function drawRadarAdf(ctx, state) {
-  const x = 954, y = 556, w = 308, h = 196;
+  const x = 990, y = 576, w = 272, h = 176;
   panel(ctx, x, y, w, h, 14);
-  const cx = x + 86, cy = y + 104, r = 72;
+  const cx = x + 78, cy = y + 96, r = 64;
   ctx.strokeStyle = LINE; ctx.lineWidth = 1.6;
   for (const rr of [r, r * 0.66, r * 0.33]) { ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 7); ctx.stroke(); }
   ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy);
@@ -153,28 +156,30 @@ function drawRadarAdf(ctx, state) {
   for (const rv of state.rivals) plot(rv, '#ff6a5a', 4);
   if (state.field.beacon) plot(state.field.beacon, '#7cfc9a', 5.5);
   if (state.field.deck) plot(state.field.deck, '#bff1ff', 5);
+  if (state.lanterns) for (const l of state.lanterns.lanterns)
+    plot(l, l.lit ? '#ffca6a' : 'rgba(150,175,205,0.7)', l.lit ? 3.6 : 2.6);
   ctx.fillStyle = '#fff'; ctx.beginPath();
   ctx.moveTo(cx, cy - 9); ctx.lineTo(cx - 6, cy + 7); ctx.lineTo(cx + 6, cy + 7); ctx.closePath(); ctx.fill();
-  text(ctx, 'RADAR · ATC', x + 16, y + 28, 15, DIM);
+  text(ctx, 'RADAR · ATC', x + 14, y + 25, 14.5, DIM);
   const adf = state.adf;
-  text(ctx, adf ? `BCN ${adf.rangeNm.toFixed(1)} NM` : 'BCN —', x + w - 16, y + 30, 18,
+  text(ctx, adf ? `BCN ${adf.rangeNm.toFixed(1)} NM` : 'BCN —', x + w - 14, y + 27, 17,
     adf && adf.rangeNm < 0.6 ? GREEN : AMBER, 'right', 900);
   if (adf) { // ADF needle
-    const nx = x + 238, ny = y + 92;
-    ctx.strokeStyle = LINE; ctx.beginPath(); ctx.arc(nx, ny, 34, 0, 7); ctx.stroke();
+    const nx = x + 208, ny = y + 84;
+    ctx.strokeStyle = LINE; ctx.beginPath(); ctx.arc(nx, ny, 30, 0, 7); ctx.stroke();
     ctx.strokeStyle = GREEN; ctx.lineWidth = 4; ctx.beginPath();
-    ctx.moveTo(nx, ny); ctx.lineTo(nx + Math.sin(adf.relRad) * 30, ny - Math.cos(adf.relRad) * 30); ctx.stroke();
-    text(ctx, 'ADF', nx, ny + 56, 14, DIM, 'center');
+    ctx.moveTo(nx, ny); ctx.lineTo(nx + Math.sin(adf.relRad) * 26, ny - Math.cos(adf.relRad) * 26); ctx.stroke();
+    text(ctx, 'ADF', nx, ny + 50, 13.5, DIM, 'center');
   }
   const near = state.nearestTraffic;
   text(ctx, near ? `${near.id} • ${state.nearestNm.toFixed(1)} NM` : 'NO TRAFFIC',
-    x + w - 16, y + 168, 17, near && state.nearestNm < 0.4 ? RED : TXT, 'right', 800);
-  text(ctx, `${state.traffic.length} TRACKS`, x + w - 16, y + 188, 13, DIM, 'right');
+    x + w - 14, y + 150, 16, near && state.nearestNm < 0.4 ? RED : TXT, 'right', 800);
+  text(ctx, `${state.traffic.length} TRACKS`, x + w - 14, y + 168, 12.5, DIM, 'right');
 }
 
 function drawChecklist(ctx, state) {
   if (!state.showChecklist) return;
-  const list = state.activeChecklist, x = 862, y = 96, w = 292;
+  const list = state.activeChecklist, x = 880, y = 104, w = 272;
   const h = 52 + list.items.length * 30;
   panel(ctx, x, y, w, h, 14);
   text(ctx, `${list.kind === 'landing' ? 'LANDING CHECK' : 'TAKEOFF CHECK'} ${checklistLabel(list)}`,
@@ -210,24 +215,30 @@ export function drawHud(ctx, state) {
   drawRadarAdf(ctx, state);
   drawChecklist(ctx, state);
   // sortie + objective (top-left)
-  panel(ctx, 18, 14, 392, 96, 12);
-  text(ctx, state.sortie.name.toUpperCase(), 34, 42, 19, TXT, 'left', 900);
-  text(ctx, state.objectiveText, 34, 66, 15.5, AMBER);
+  panel(ctx, 18, 14, 348, 88, 12);
+  text(ctx, state.sortie.name.toUpperCase(), 32, 40, 18, TXT, 'left', 900);
+  text(ctx, state.objectiveText, 32, 62, 14.5, AMBER);
   const dsp = state.dispatchInfo;
   // shortened + auto-fit so the dispatch line always ends inside the
   // 392 px panel (text starts x34, panel edge x410) in every shot
-  const dspLine = dsp ? `${HARBOUR_NAME.toUpperCase()} ${dsp.shiftIdx + 1}/12 · FRONT +${dsp.windDeltaKt}KT · PAY x${dsp.rewardMult}`
+  const dspLine = dsp ? `SHIFT ${dsp.shiftIdx + 1}/12 · FRONT +${dsp.windDeltaKt}KT · PAY x${dsp.rewardMult}`
     : HARBOUR_NAME.toUpperCase();
   let dspSize = 13.5;
   ctx.font = `800 ${dspSize}px system-ui, sans-serif`;
-  while (ctx.measureText(dspLine).width > 360 && dspSize > 11) {
+  while (ctx.measureText(dspLine).width > 318 && dspSize > 11) {
     dspSize -= 0.5; ctx.font = `800 ${dspSize}px system-ui, sans-serif`;
   }
-  text(ctx, dspLine, 34, 92, dspSize, GREEN, 'left', 800);
+  text(ctx, dspLine, 32, 86, dspSize, GREEN, 'left', 800);
   // checklist / beacon chip (top-right)
   const chip = `CHK ${checklistLabel(state.activeChecklist)}${state.adf ? ` • BCN ${state.adf.rangeNm.toFixed(1)} NM` : ''}`;
-  panel(ctx, 954, 14, 308, 44, 10);
-  text(ctx, chip, 1108, 43, 19, GREEN, 'center', 900);
+  panel(ctx, 990, 14, 272, 76, 10);
+  text(ctx, chip, 1126, 40, 17.5, GREEN, 'center', 900);
+  const li = state.lanternInfo;
+  const lanternLine = li
+    ? (li.litCount >= 12 ? 'LANTERN 12/12 · CORRIDOR LIT'
+      : `LANTERN ${li.litCount}/12 · NEXT ${li.homing.rangeNm.toFixed(1)} NM`)
+    : 'LANTERN —/12';
+  text(ctx, lanternLine, 1126, 68, 15.5, AMBER, 'center', 900);
   // ATC ticker (bottom centre)
   panel(ctx, 360, 752, 560, 36, 10);
   text(ctx, state.atcLine, 640, 776, 15.5, DIM, 'center');
@@ -321,9 +332,10 @@ export function drawMenu(ctx, state) {
   ctx.beginPath(); ctx.arc(1010, 470, 52, 0, 7); ctx.fillStyle = '#fff3c4'; ctx.fill();
   drawHarbourBackdrop(ctx, state);
   drawAircraft(ctx, 950, 252, 400, -0.4, state.aircraft.hue, { flame: true, t: state.t, hook: true });
-  text(ctx, 'LANTERN HARBOUR', 52, 96, 62, '#fff', 'left', 900);
-  text(ctx, 'WHIP — SKYHOOK RESCUE OVER THE CARRIER ROADS', 56, 132, 22, AMBER, 'left', 800);
-  text(ctx, 'A 3.8G whip buys +195 kt, paid in fuel, cable and hull.', 56, 164, 18, TXT);
+  text(ctx, 'SALTWIND', 52, 92, 64, '#fff', 'left', 900);
+  text(ctx, 'LANTERN RUN v3 — STORM-SEASON SKYHOOK COURIER', 56, 128, 22, AMBER, 'left', 800);
+  text(ctx, 'Light the 12 harbour lanterns before the front snuffs them.', 56, 158, 18, TXT);
+  text(ctx, 'A 3.8G whip buys +195 kt, paid in fuel, cable and hull.', 56, 182, 18, TXT);
   panel(ctx, 48, 188, 560, 292, 16);
   text(ctx, 'MODE  (UP / DOWN or click)', 72, 224, 16, DIM);
   MODES.forEach((m, i) => {
@@ -342,7 +354,7 @@ export function drawMenu(ctx, state) {
   const dsp = state.dispatchInfo;
   text(ctx, '12 dispatch shifts · front walks the 8 biomes', 680, 532, 18, TXT, 'left', 800);
   text(ctx, dsp ? `Shift ${dsp.shiftIdx + 1}: ${dsp.shift.name} · ${dsp.label}` : '', 680, 562, 17, GREEN, 'left', 800);
-  text(ctx, '8 aircraft · 40 upgrades · 24 sorties · 8 weather cells', 680, 594, 17, TXT);
+  text(ctx, '12 lanterns · 8 aircraft · 24 sorties · 8 weather cells', 680, 594, 17, TXT);
   text(ctx, 'Space latch/release · B flaps · G gear · T/R trim · 1-5 checklist', 680, 626, 16, DIM);
   text(ctx, 'Arrows/WASD fly · Shift/Ctrl throttle · X drop cargo · P pause', 680, 652, 16, DIM);
 }
@@ -354,7 +366,7 @@ export function drawBriefing(ctx, state) {
   const a = fleetStats(state.aircraftIdx, state.tiers), s = state.sortie;
   const season = state.dispatch, dsp = state.dispatchInfo
     || dispatchForSortie(season ? season.shiftIdx : 0, s.biome);
-  text(ctx, `${HARBOUR_NAME.toUpperCase()} BRIEFING — ${s.name.toUpperCase()}`, 40, 46, 30, '#fff', 'left', 900);
+  text(ctx, `SALTWIND LANTERN RUN v3 · ${s.name.toUpperCase()}`, 40, 46, 29, '#fff', 'left', 900);
   text(ctx, `${MODES[state.modeIdx].name} · ${WEATHER_CELLS[state.weatherIdx].name} · ${LIGHT_PHASES[state.lightIdx].name} · wind ${s.windKt} kt + front ${dsp.windDeltaKt} kt · par ${s.parSec}s · pay x${dsp.rewardMult}`,
     40, 74, 16.5, AMBER);
   // aircraft cutaway: title clear above, labels in the four corners, the
@@ -378,7 +390,7 @@ export function drawBriefing(ctx, state) {
   rows.forEach(([label, val, pct], i) => {
     const y = 326 + i * 25;
     text(ctx, label, 52, y + 11, 14.5, DIM, 'left', 800);
-    bar(ctx, 132, y, 176, Math.min(100, pct), i === 1 ? AMBER : GREEN);
+    bar(ctx, 132, y, 138, Math.min(100, pct), i === 1 ? AMBER : GREEN);
     text(ctx, val, 442, y + 11, 14.5, TXT, 'right', 800);
   });
   // upgrades: pips end well before the tier name, nothing clipped
@@ -393,17 +405,82 @@ export function drawBriefing(ctx, state) {
     }
     text(ctx, UPGRADE_TIERS[state.tiers[i]], 442, y, 14, DIM, 'right');
   });
-  // 24 sorties
-  panel(ctx, 478, 90, 400, 542, 16);
-  text(ctx, '24 NAMED SORTIES · 8 BIOMES', 498, 122, 17, DIM, 'left', 800);
+  // archipelago route map: islands, the 12-lantern chain, storm front,
+  // carrier and harbour — the world the sortie flies through
+  panel(ctx, 478, 90, 400, 296, 16);
+  const litN = state.lanterns ? state.lanterns.litCount : 0;
+  text(ctx, `ARCHIPELAGO ROUTE · LANTERN ${litN}/12 LIT`, 498, 118, 16, AMBER, 'left', 900);
+  const mx = 494, my = 130, mw = 368, mh = 216;
+  const sea = ctx.createLinearGradient(0, my, 0, my + mh);
+  sea.addColorStop(0, '#274b6e'); sea.addColorStop(1, '#173650');
+  ctx.fillStyle = sea; ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 10); ctx.fill();
+  ctx.strokeStyle = 'rgba(140,220,255,0.35)'; ctx.lineWidth = 1.4; ctx.stroke();
+  // islands
+  for (const [ix, iy, iw, ih] of [[0.16,0.3,86,34],[0.62,0.18,104,40],[0.38,0.62,92,36],
+      [0.82,0.55,78,30],[0.12,0.82,96,34],[0.7,0.86,88,32]]) {
+    ctx.beginPath(); ctx.ellipse(mx + ix * mw, my + iy * mh, iw / 2, ih / 2, 0, 0, 7);
+    ctx.fillStyle = '#2e6b5e'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(mx + ix * mw - iw * 0.12, my + iy * mh - ih * 0.16,
+      iw * 0.3, ih * 0.3, 0, 0, 7);
+    ctx.fillStyle = '#4a9a7a'; ctx.fill();
+  }
+  // storm front band across the north-east with rain hatching
+  ctx.save(); ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 10); ctx.clip();
+  ctx.fillStyle = 'rgba(30,42,72,0.82)';
+  ctx.beginPath(); ctx.moveTo(mx + mw * 0.52, my); ctx.lineTo(mx + mw, my);
+  ctx.lineTo(mx + mw, my + mh * 0.52); ctx.lineTo(mx + mw * 0.72, my + mh * 0.34);
+  ctx.lineTo(mx + mw * 0.58, my + mh * 0.16); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(190,225,255,0.5)'; ctx.lineWidth = 1.6;
+  for (let i = 0; i < 16; i++) {
+    const rx = mx + mw * (0.6 + (i % 8) * 0.05), ry = my + 14 + Math.floor(i / 8) * 44 + (i % 3) * 12;
+    ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 7, ry + 20); ctx.stroke();
+  }
+  ctx.restore();
+  // storm label sits in the empty north-west sea, clear of the lantern
+  // chain (11/12 ride the north-east corner under the front band)
+  text(ctx, `STORM FRONT +${dsp.windDeltaKt}KT`, mx + 12, my + 20, 13.5, '#bcd8ff', 'left', 900);
+  text(ctx, 'snuffs lit lanterns', mx + 12, my + 37, 12, '#9fc6e8', 'left', 600);
+  // lantern chain route: S-curve harbour (SW) to carrier roads (NE)
+  const chainPts = [];
+  for (let i = 0; i < 12; i++) {
+    const f = i / 11;
+    chainPts.push({ x: mx + 58 + f * (mw - 150) + Math.sin(f * 5.2) * 26,
+      y: my + mh - 30 - f * (mh - 64) });
+  }
+  ctx.beginPath();
+  chainPts.forEach((pt, i) => i ? ctx.lineTo(pt.x, pt.y) : ctx.moveTo(pt.x, pt.y));
+  ctx.strokeStyle = 'rgba(255,211,77,0.85)'; ctx.lineWidth = 2.6;
+  ctx.setLineDash([7, 6]); ctx.stroke(); ctx.setLineDash([]);
+  chainPts.forEach((pt, i) => {
+    const lit = i < litN, next = i === litN;
+    if (lit) { ctx.beginPath(); ctx.arc(pt.x, pt.y, 13, 0, 7);
+      ctx.fillStyle = 'rgba(255,190,90,0.35)'; ctx.fill(); }
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, next ? 8 : 6.5, 0, 7);
+    ctx.fillStyle = lit ? '#ffca6a' : '#5a708c'; ctx.fill();
+    ctx.strokeStyle = next ? '#ffd34d' : '#0b1526'; ctx.lineWidth = next ? 3 : 1.6; ctx.stroke();
+    text(ctx, String(i + 1), pt.x, pt.y + 3.5, 9.5, lit ? '#14213a' : '#dfeaf6', 'center', 900);
+  });
+  // harbour town (SW) + carrier (NE) markers
+  ctx.fillStyle = '#ffd98a';
+  for (let i = 0; i < 8; i++) ctx.fillRect(mx + 14 + (i % 4) * 11, my + mh - 26 + Math.floor(i / 4) * 11, 7, 8);
+  text(ctx, 'HARBOUR', mx + 12, my + mh - 40, 11.5, '#ffe9a3', 'left', 900);
+  const cvx = mx + mw - 52, cvy = my + mh - 44;
+  ctx.save(); ctx.translate(cvx, cvy); ctx.rotate(-0.5);
+  ctx.fillStyle = '#8fb4d8'; ctx.fillRect(-26, -6, 52, 12);
+  ctx.fillStyle = '#eaf6ff'; ctx.fillRect(8, -11, 10, 6); ctx.restore();
+  text(ctx, 'CARRIER', cvx, cvy + 24, 11.5, '#bff1ff', 'center', 900);
+  text(ctx, 'lit legs shelter from shear · low pass lights next · 40cr/lit',
+    498, 372, 12.5, DIM, 'left', 600);
+  // 24 sorties, compact under the map
+  panel(ctx, 478, 398, 400, 234, 16);
+  text(ctx, '24 NAMED SORTIES · 8 BIOMES', 498, 424, 15.5, DIM, 'left', 800);
   SORTIES.forEach((so, i) => {
     const col = i < 12 ? 0 : 1, rowI = i % 12;
-    const x = 498 + col * 196, y = 152 + rowI * 40;
+    const x = 498 + col * 196, y = 448 + rowI * 15.5;
     const sel = so === s;
     if (sel) { ctx.fillStyle = 'rgba(255,211,77,0.9)'; ctx.beginPath();
-      ctx.roundRect(x - 8, y - 22, 192, 36, 8); ctx.fill(); }
-    text(ctx, so.name, x, y, 14.5, sel ? '#14213a' : TXT, 'left', sel ? 900 : 600);
-    text(ctx, BIOMES.find(b => b.id === so.biome).name, x, y + 15, 12, sel ? '#445' : DIM);
+      ctx.roundRect(x - 7, y - 12, 190, 16, 6); ctx.fill(); }
+    text(ctx, so.name, x, y, 12.5, sel ? '#14213a' : TXT, 'left', sel ? 900 : 600);
   });
   // weather cells, front marker on the cell the front is feeding
   panel(ctx, 894, 90, 354, 238, 16);

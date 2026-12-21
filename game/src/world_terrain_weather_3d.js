@@ -1,5 +1,7 @@
 // world_terrain_weather_3d.js — deterministic Canvas2D 3D-projection renderer:
-// sky/light phases, ridge terrain, sea grid, lattice/crane/balloon pylons,
+// sky/light phases, ridge terrain, sea grid, the Saltwind harbour town with
+// lighthouse beam, anchored ship, islands and the storm-front wall, the
+// 12-lantern chain guiding the courier route, lattice/crane/balloon pylons,
 // carrier deck, rings, traffic, rivals, cargo pod, rain and wake rings.
 // Sharp silhouettes by design so the cover reads at thumbnail size.
 // step/check surface: makeCamera(), project3d(), drawWorld(), drawAircraft().
@@ -221,34 +223,40 @@ function drawCarrier(ctx, cam, deck, state) {
   if (!deck) return;
   const heave = Math.sin(state.t * 0.55) * state.wx.seaState * 1.9;
   const c = (dx, dz, dy = 26) => project3d(cam, { x: deck.x + dx, y: dy + heave, z: deck.z + dz });
-  // full-size flight deck: 150 m beam, 560 m long, island, wires, lights
-  const sternL = c(-75, -280), sternR = c(75, -280), bowR = c(58, 280), bowL = c(-58, 280);
+  // full-size flight deck: 186 m beam, 620 m long, island, wires, lights
+  const sternL = c(-93, -310), sternR = c(93, -310), bowR = c(72, 310), bowL = c(-72, 310);
   if (!sternL || !bowR) return;
   // Screen-space clamps: deck furniture is sized from each point's own
   // projection scale but capped in pixels, so a close approach (stern scale
   // >3) can never blow lights, wires or the deck number into giant blobs.
   const clamp = (lo, hi, v) => Math.max(lo, Math.min(hi, v));
   // hull sides + short wake foam trailing toward the viewer
-  poly(ctx, [c(-95, -430, 2), c(95, -430, 2), sternR, sternL], 'rgba(230,246,255,0.26)', null);
-  poly(ctx, [sternL, sternR, c(75, -280, 2), c(-75, -280, 2)], '#101c2e', null);
-  poly(ctx, [sternL, sternR, bowR, bowL], state.lightIdx === 2 ? '#22344f' : '#3a4f6e', '#0b1526', 3);
+  poly(ctx, [c(-115, -480, 2), c(115, -480, 2), sternR, sternL], 'rgba(230,246,255,0.30)', null);
+  poly(ctx, [sternL, sternR, c(93, -310, 2), c(-93, -310, 2)], '#101c2e', null);
+  poly(ctx, [sternL, sternR, bowR, bowL], state.lightIdx === 2 ? '#2c4262' : '#3a4f6e', '#0b1526', 3);
+  // floodlit deck wash so the trapezoid reads at night, not just its lights
+  const wash = c(0, -40, 28);
+  if (wash) { const wr = clamp(120, 340, 420 * wash.scale);
+    const wg = ctx.createRadialGradient(wash.x, wash.y, 8, wash.x, wash.y, wr);
+    wg.addColorStop(0, 'rgba(255,240,200,0.20)'); wg.addColorStop(1, 'rgba(255,240,200,0)');
+    ctx.fillStyle = wg; ctx.fillRect(wash.x - wr, wash.y - wr * 0.6, wr * 2, wr * 1.2); }
   // angled landing strip + centreline dashes + arrestor wires
-  poly(ctx, [c(-34, -272, 27), c(10, -272, 27), c(44, 255, 27), c(2, 255, 27)],
-    'rgba(13,20,36,0.94)', 'rgba(255,255,255,0.35)', 2);
-  for (let i = 0; i < 11; i++) {
-    const z0 = -255 + i * 48, x0 = -12 + (z0 + 272) * 0.066;
+  poly(ctx, [c(-42, -302, 27), c(12, -302, 27), c(54, 285, 27), c(2, 285, 27)],
+    'rgba(13,20,36,0.94)', 'rgba(255,255,255,0.4)', 2);
+  for (let i = 0; i < 12; i++) {
+    const z0 = -285 + i * 50, x0 = -15 + (z0 + 302) * 0.066;
     const a = c(x0, z0, 28);
     line(ctx, a, c(x0 + 1.6, z0 + 24, 28),
       'rgba(255,255,255,0.9)', a ? clamp(2, 5, 4 * a.scale) : 2);
   }
   for (let i = 0; i < 4; i++) {
-    const z = -205 + i * 26, x0 = -33 + (z + 272) * 0.066;
+    const z = -232 + i * 28, x0 = -41 + (z + 302) * 0.066;
     const a = c(x0, z, 28);
-    line(ctx, a, c(x0 + 43, z, 28),
+    line(ctx, a, c(x0 + 52, z, 28),
       i === 2 ? '#ffd34d' : 'rgba(255,255,255,0.6)', a ? clamp(2.5, 5, 3.5 * a.scale) : 2.5);
   }
   // deck number on the bow, sized from the bow's own scale
-  const numP = c(0, 205, 28);
+  const numP = c(0, 238, 28);
   if (numP && numP.scale > 0.3) {
     ctx.save(); ctx.translate(numP.x, numP.y); ctx.scale(1, 0.42);
     ctx.font = `900 ${Math.round(clamp(28, 64, 80 * numP.scale))}px system-ui, sans-serif`;
@@ -256,7 +264,7 @@ function drawCarrier(ctx, cam, deck, state) {
     ctx.fillText('07', 0, 0); ctx.restore();
   }
   // island tower on the starboard side: bridge windows, mast, beacon, flood
-  const isl = c(66, 55, 26), islTop = c(66, 55, 150);
+  const isl = c(84, 60, 26), islTop = c(84, 60, 168);
   if (isl && islTop) {
     const w = clamp(14, 84, 58 * isl.scale);
     const floodR = clamp(60, 150, 190 * isl.scale + 30);
@@ -276,24 +284,35 @@ function drawCarrier(ctx, cam, deck, state) {
     ctx.fillStyle = Math.sin(state.t * 5) > 0 ? '#ff5a4d' : '#7a2018'; ctx.fill();
   }
   // meatball (optical landing aid) beside the strip
-  const mb = c(-52, -150, 44);
+  const mb = c(-80, -190, 60);
   if (mb) {
-    const bw = clamp(18, 40, 32 * mb.scale + 8), bh = clamp(34, 72, 60 * mb.scale + 8);
+    const bw = clamp(28, 62, 52 * mb.scale + 12), bh = clamp(54, 112, 96 * mb.scale + 12);
     ctx.fillStyle = '#0b1526';
     ctx.fillRect(mb.x - bw / 2, mb.y - bh / 2, bw, bh);
     for (let i = 0; i < 3; i++) {
       ctx.beginPath(); ctx.arc(mb.x, mb.y - bh / 3 + i * bh / 3, clamp(2.5, 6, 6.5 * mb.scale), 0, 7);
       ctx.fillStyle = i === 1 ? '#7cfc9a' : '#ffd34d'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
     }
   }
-  // deck edge lights: two small converging rows, radius capped in pixels
-  for (let i = 0; i <= 12; i++) {
-    const z = -272 + i * 45;
-    for (const dx of [-73 + i * 1.3, 73 - i * 1.3]) {
+  // deck edge lights: two converging rows with halos, radius capped in px
+  for (let i = 0; i <= 13; i++) {
+    const z = -304 + i * 47;
+    for (const dx of [-91 + i * 1.45, 91 - i * 1.45]) {
       const p = c(dx, z, 28); if (!p) continue;
-      ctx.beginPath(); ctx.arc(p.x, p.y, clamp(2.5, 5, 4.5 * p.scale), 0, 7);
-      ctx.fillStyle = state.lightIdx === 2 ? '#ffd34d' : 'rgba(255,240,190,0.85)'; ctx.fill();
+      const r = clamp(3, 6.5, 6 * p.scale);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.1, 0, 7);
+      ctx.fillStyle = 'rgba(255,211,77,0.20)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7);
+      ctx.fillStyle = state.lightIdx === 2 ? '#ffd34d' : 'rgba(255,240,190,0.9)'; ctx.fill();
     }
+  }
+  // approach "rabbit": sequenced strobes astern guiding the eye to the stern
+  for (let i = 0; i < 5; i++) {
+    const p = c(-15 - i * 4, -340 - i * 62, 30); if (!p) continue;
+    const on = Math.floor(state.t * 6 - i) % 5 === 0;
+    ctx.beginPath(); ctx.arc(p.x, p.y, clamp(2.5, 5.5, 5 * p.scale), 0, 7);
+    ctx.fillStyle = on ? '#ffffff' : 'rgba(180,220,255,0.55)'; ctx.fill();
   }
 }
 
@@ -315,6 +334,74 @@ function drawHarbour(ctx, cam, state) {
       ctx.fillRect(p.x - 3 + Math.sin(i * 2.7 + state.t * 2) * 5, p.y + 6 + i * len / 5,
         6 - i * 0.8, len / 6);
   };
+  // storm-front wall: a dark cloud bank with a rain shaft walking in over
+  // the roads whenever the dispatch front sits on this biome
+  if (state.dispatchInfo && state.dispatchInfo.windDeltaKt >= 9) {
+    const fw = P(-1850, 0, 3100);
+    if (fw && fw.depth < 8000) {
+      const w = 1500 * fw.scale, topY = fw.y - 620 * fw.scale;
+      const shaft = ctx.createLinearGradient(0, topY, 0, fw.y);
+      shaft.addColorStop(0, 'rgba(38,52,84,0.55)'); shaft.addColorStop(1, 'rgba(120,160,200,0.10)');
+      poly(ctx, [{x:fw.x-w*0.5,y:topY+40*fw.scale},{x:fw.x+w*0.42,y:topY+70*fw.scale},
+        {x:fw.x+w*0.55,y:fw.y},{x:fw.x-w*0.38,y:fw.y}], shaft, null);
+      for (let i = 0; i < 26; i++) { // slanted rain streaks under the wall
+        const rx = fw.x - w * 0.42 + hash(i + 410) * w * 0.9;
+        const ry = topY + 90 * fw.scale + hash(i + 420) * (fw.y - topY) * 0.75;
+        line(ctx, {x:rx, y:ry}, {x:rx - 16 * fw.scale - 4, y:ry + 44 * fw.scale + 8},
+          'rgba(190,225,255,0.4)', 1.6);
+      }
+      for (let i = 0; i < 9; i++) { // stacked cloud bank, lit rim on the dawn side
+        const cxp = fw.x - w * 0.46 + i * w * 0.115;
+        const cyp = topY + (i % 3) * 34 * fw.scale;
+        const r = (150 + hash(i + 430) * 130) * fw.scale;
+        ctx.beginPath(); ctx.ellipse(cxp, cyp, r, r * 0.42, 0, 0, 7);
+        ctx.fillStyle = state.lightIdx === 2 ? 'rgba(16,26,48,0.92)' : 'rgba(44,58,92,0.88)'; ctx.fill();
+        ctx.beginPath(); ctx.ellipse(cxp + r * 0.3, cyp - r * 0.3, r * 0.62, r * 0.2, 0, 0, 7);
+        ctx.fillStyle = 'rgba(255,196,150,0.35)'; ctx.fill();
+      }
+    }
+  }
+  // archipelago islands: low mounds with a lit rim, framing the roads
+  for (const [idx, idz, iw] of [[-1650, 2750, 900], [1350, 2950, 760], [-350, 3400, 1100]]) {
+    const ip = P(idx, 0, idz);
+    if (!ip || ip.depth > 8500) continue;
+    const w = iw * ip.scale, h = 150 * ip.scale;
+    ctx.beginPath(); ctx.ellipse(ip.x, ip.y, w / 2, h, 0, Math.PI, 0); ctx.closePath();
+    ctx.fillStyle = state.lightIdx === 2 ? 'rgba(14,30,50,0.95)' : 'rgba(30,74,96,0.92)'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(ip.x + w * 0.12, ip.y - h * 0.55, w * 0.3, h * 0.42, 0, Math.PI, 0);
+    ctx.closePath(); ctx.fillStyle = 'rgba(255,205,160,0.22)'; ctx.fill();
+  }
+  // harbour town on the far shore: quay, rooftops, lit windows (the place
+  // the lantern chain serves) — harbour/dockyard biomes only
+  if (state.biome.id === 'harbour' || state.biome.id === 'dockyard') {
+    const t0 = P(-1350, 0, 2350), t1 = P(650, 0, 2350);
+    if (t0 && t1 && t0.depth < 8000) {
+      poly(ctx, [{x:t0.x,y:t0.y},{x:t1.x,y:t1.y},{x:t1.x,y:t1.y+14},{x:t0.x,y:t0.y+14}],
+        '#10263e', null);
+      const wallCols = ['#7a5a4a', '#5a6a7a', '#8a6a52', '#4a5f74', '#96684e'];
+      for (let i = 0; i < 26; i++) {
+        const f = i / 25, hx = t0.x + (t1.x - t0.x) * f;
+        const hs = t0.scale * (0.85 + hash(i + 610) * 0.5);
+        const hw = 74 * hs, hh = (66 + hash(i + 620) * 96) * hs;
+        ctx.fillStyle = state.lightIdx === 2 ? '#16283f' : wallCols[i % wallCols.length];
+        ctx.fillRect(hx - hw / 2, t0.y - hh, hw, hh);
+        poly(ctx, [{x:hx-hw*0.58,y:t0.y-hh},{x:hx+hw*0.58,y:t0.y-hh},{x:hx,y:t0.y-hh-30*hs}],
+          '#2a2438', null);
+        ctx.fillStyle = '#ffd98a'; // lit windows
+        for (let wy = 0; wy < 3; wy++) for (let wx = 0; wx < 3; wx++)
+          if (hash(i * 9 + wy * 3 + wx + 630) > 0.45)
+            ctx.fillRect(hx - hw * 0.32 + wx * hw * 0.28,
+              t0.y - hh + 12 * hs + wy * hh * 0.28, Math.max(2, 7 * hs), Math.max(2.5, 9 * hs));
+      }
+      // church spire + harbour clock tower as skyline landmarks
+      const sp = t0.x + (t1.x - t0.x) * 0.34, ss = t0.scale;
+      ctx.fillStyle = '#3a4a63'; ctx.fillRect(sp - 16 * ss, t0.y - 190 * ss, 32 * ss, 190 * ss);
+      poly(ctx, [{x:sp-22*ss,y:t0.y-190*ss},{x:sp+22*ss,y:t0.y-190*ss},{x:sp,y:t0.y-292*ss}],
+        '#241f36', null);
+      ctx.fillStyle = '#ffe9a3'; ctx.beginPath();
+      ctx.arc(sp, t0.y - 160 * ss, Math.max(3, 11 * ss), 0, 7); ctx.fill();
+    }
+  }
   // quay cranes on the far shore
   for (const dx of [-1250, -820, 980]) {
     const base = P(dx, 0, 2100), top = P(dx, 300, 2100);
@@ -329,7 +416,7 @@ function drawHarbour(ctx, cam, state) {
     ctx.fillRect(top.x + w * 0.8 - 6, top.y + (base.y - top.y) * 0.45, 12, 9);
   }
   // container ship at anchor, lantern string along the rail
-  const ship = P(-620, 0, 1750);
+  const ship = state.biome.id === 'harbour' ? P(-780, 0, 1480) : P(-620, 0, 1750);
   if (ship && ship.depth < 6500) {
     const w = 560 * ship.scale, h = 64 * ship.scale;
     poly(ctx, [{x:ship.x-w/2,y:ship.y-h*0.4},{x:ship.x+w/2,y:ship.y-h*0.4},
@@ -349,7 +436,8 @@ function drawHarbour(ctx, cam, state) {
     reflect(ship, 90 * ship.scale + 18, 'rgba(255,233,163,0.28)');
   }
   // lighthouse on the breakwater + sweeping beam + reflection
-  const lhBase = P(300, 0, 1950), lhTop = P(300, 300, 1950);
+  const lhDz = state.biome.id === 'harbour' ? 1580 : 1950;
+  const lhBase = P(430, 0, lhDz), lhTop = P(430, 340, lhDz);
   if (lhBase && lhTop && lhBase.depth < 7000) {
     const w = Math.max(10, 64 * lhBase.scale);
     poly(ctx, [{x:lhBase.x-w*2.2,y:lhBase.y},{x:lhBase.x+w*2.2,y:lhBase.y},
@@ -389,6 +477,59 @@ function drawHarbour(ctx, cam, state) {
   }
 }
 
+// Saltwind lantern chain in the world: poles on the water, glowing heads,
+// a dashed guide line leg to leg. Lit = warm amber with a corridor pool on
+// the water; the next dark lantern pulses so the route reads at a glance.
+function drawLanternChain(ctx, cam, state) {
+  const chain = state.lanterns;
+  if (!chain) return;
+  const pts = chain.lanterns.map(l => ({
+    l, head: project3d(cam, l), base: project3d(cam, { x: l.x, y: 0, z: l.z }),
+  }));
+  // guide line between consecutive heads
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    if (!a.head || !b.head || a.head.depth > 7000) continue;
+    ctx.beginPath(); ctx.moveTo(a.head.x, a.head.y); ctx.lineTo(b.head.x, b.head.y);
+    ctx.strokeStyle = a.l.lit && b.l.lit ? 'rgba(255,196,92,0.75)' : 'rgba(255,220,160,0.30)';
+    ctx.lineWidth = a.l.lit && b.l.lit ? 3 : 2;
+    ctx.setLineDash([9, 8]); ctx.stroke(); ctx.setLineDash([]);
+  }
+  const next = chain.lanterns.find(l => !l.lit);
+  for (const { l, head, base } of pts) {
+    if (!head || !base || head.depth > 7000) continue;
+    const s = head.scale;
+    if (l.lit && base) { // corridor pool of light on the water
+      ctx.beginPath(); ctx.ellipse(base.x, base.y, Math.max(16, 190 * s),
+        Math.max(5, 52 * s), 0, 0, 7);
+      ctx.fillStyle = 'rgba(255,190,90,0.16)'; ctx.fill();
+    }
+    line(ctx, base, head, 'rgba(12,22,40,0.92)', Math.max(2, 7 * s));
+    const r = Math.max(4.5, 31 * s);
+    if (l.lit) {
+      const glow = ctx.createRadialGradient(head.x, head.y, 2, head.x, head.y, r * 3.4);
+      glow.addColorStop(0, 'rgba(255,226,160,0.95)');
+      glow.addColorStop(0.35, 'rgba(255,176,72,0.55)');
+      glow.addColorStop(1, 'rgba(255,176,72,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(head.x - r * 3.4, head.y - r * 3.4, r * 6.8, r * 6.8);
+    }
+    // lantern cage: cap, glass, base
+    poly(ctx, [{x:head.x-r*0.8,y:head.y-r*0.55},{x:head.x+r*0.8,y:head.y-r*0.55},
+      {x:head.x,y:head.y-r*1.25}], '#14213a', null);
+    ctx.beginPath(); ctx.roundRect(head.x - r * 0.62, head.y - r * 0.55, r * 1.24, r * 1.15, r * 0.3);
+    ctx.fillStyle = l.lit ? '#ffca6a' : 'rgba(90,110,140,0.85)'; ctx.fill();
+    ctx.strokeStyle = '#0b1526'; ctx.lineWidth = Math.max(1.5, 3 * s); ctx.stroke();
+    ctx.beginPath(); ctx.arc(head.x, head.y, r * 0.3, 0, 7);
+    ctx.fillStyle = l.lit ? '#fff6dc' : 'rgba(200,215,235,0.6)'; ctx.fill();
+    if (next && l === next) { // pulsing target ring on the next dark lantern
+      const pr = r * (2.1 + Math.sin(state.t * 4.5) * 0.35);
+      ctx.beginPath(); ctx.arc(head.x, head.y, pr, 0, 7);
+      ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 3.5; ctx.stroke();
+    }
+  }
+}
+
 export function drawWorld(ctx, state, cam) {
   drawSky(ctx, state);
   drawTerrain(ctx, state, cam);
@@ -407,6 +548,7 @@ export function drawWorld(ctx, state, cam) {
     }
   }
   drawHarbour(ctx, cam, state);
+  drawLanternChain(ctx, cam, state);
   drawCarrier(ctx, cam, field.deck, state);
   if (field.beacon) { // rescue beacon + flare + survivor raft
     const p = project3d(cam, field.beacon);
@@ -476,7 +618,7 @@ export function drawWorld(ctx, state, cam) {
   // approach flies clean with hook and gear, no sling load dangling below)
   if (state.cargo.attached && heroP && state.mode !== 'deck') {
     const off = cargoOffset(state.cargo);
-    const pod = { x: heroP.x + off.x * 1.5, y: heroP.y + Math.abs(off.y) * 2.1 + 34 };
+    const pod = { x: heroP.x + off.x * 1.5, y: heroP.y + Math.abs(off.y) * 1.5 + 26 };
     line(ctx, { x: heroP.x - 8, y: heroP.y + 16 }, pod, 'rgba(10,18,34,0.9)', 3);
     ctx.save(); ctx.translate(pod.x, pod.y); ctx.rotate(state.cargo.swingX * 0.8);
     ctx.fillStyle = state.cargo.type === 'tank' ? '#2f9e8f' : '#e8862e';

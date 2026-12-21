@@ -1,18 +1,39 @@
-# Lantern Harbour Whip — dawn skyhook rescue over the carrier roads: a 3.8G whip buys +195 kt, paid in fuel, cable and hull · 8 aircraft, 24 sorties, 12 dispatch shifts
+# Saltwind Lantern Run v3 — storm-season skyhook courier
 
 [![make.fun](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/competitions/best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/usahasampingan/whipline-skyhook-carrier-flight/rank.svg)](https://make.fun/competitions/best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/usahasampingan/whipline-skyhook-carrier-flight/reward.svg)](https://make.fun/competitions/best-flight-game-20261220-1200)
 
-Lantern Harbour at dawn: a lighthouse sweeping the carrier roads, container
-ships at anchor, lantern buoys marking the channel home, and a carrier deck
-pitching offshore. Latch a skyhook cable to a lattice pylon, harbour crane
-or barrage balloon, bank the tether into centripetal G, and release
+Storm season on the Saltwind archipelago: a harbour town with lit windows
+under the lighthouse beam, container ships at anchor, islands in the roads,
+a carrier deck pitching offshore — and the weather front walking in over
+the water. You fly the courier run: **12 harbour lanterns** strung along
+the archipelago route must be lit in order, low pass by low pass, before
+the front snuffs them. Latch a skyhook cable to a lattice pylon, harbour
+crane or barrage balloon, bank the tether into centripetal G, and release
 tangentially into a Mach surge whose wake ring stalls rival pilots. The
-whip is cheap speed — but every second of it burns fuel, fatigues the winch
-cable and stresses the hull, so each sortie is a running trade between
-G-load, bingo fuel and getting home to the deck before the harbour lights
-go out.
+whip is cheap speed — but every second of it burns fuel, fatigues the
+winch cable and stresses the hull, so each sortie is a running trade
+between G-load, bingo fuel and getting home to the deck before the
+harbour lights go out.
+
+## The lantern chain (12 lanterns, one storm front)
+
+Twelve named lanterns — Ember Quay, Saltwind Steps, Ferry Light … Harbour
+Mouth — thread the archipelago from the town quay to the carrier roads.
+Fly a **low pass** (below the lantern ceiling, not too fast or your
+slipstream blows it out) to light the next dark one; out-of-order buzzes
+light nothing. A lit lantern opens a **sheltered corridor**: turbulence
+and windshear on its leg drop by more than half, and the ADF needle homes
+on the next dark lantern with range on the HUD chip (`LANTERN 7/12 · NEXT
+0.4 NM`). But lit lanterns burn down — calm air gives you minutes, the
+storm front eats the burn several times faster and **snuffs** them, and
+relighting costs the fuel and par time your contracts and dispatch pay
+wanted. The harbour pays **40 cr per lantern still lit** when you trap
+aboard, so the chain is a real route decision every sortie: detour low
+and slow to keep the corridor lit, or whip past in the shear and take the
+hazard money. The briefing's archipelago map shows islands, the chain,
+the front and the carrier before you launch.
 
 ## The dispatch season (12 shifts, one moving front)
 
@@ -69,6 +90,9 @@ jumps to the next unlocked shift, loading its sortie, mode and weather cell.
   Night Carrier Ops.
 - **12 dispatch shifts** over the 8 biomes with a moving weather front,
   reputation unlocks and a 9-pilot harbour league (you + 8 rivals).
+- **12-lantern chain** along the archipelago route: in-order low-pass
+  lighting, sheltered corridor legs, front snuffing, ADF homing, 40 cr
+  per lantern still lit at recovery.
 
 ## Controls
 
@@ -102,8 +126,11 @@ weather cells measurably bend the physics, all 40 upgrade tracks improve
 monotonically across tiers, 8 rivals + 14 ATC tracks simulate NaN-free,
 16/16 contracts are gold-able, the 12-shift dispatch season swings front
 wind by 9+ kt with x1.6 hazard pay, reputation unlocks all 12 shifts and
-the 9-pilot league genuinely reshuffles, and every subsystem (tether, aero,
-fuel, damage, cargo, approach) has a measured delta assert.
+the 9-pilot league genuinely reshuffles, the full 12-lantern chain lights
+in order inside bingo fuel with a measured corridor shear cut, front
+snuffing several times faster than calm burn and exact ADF homing
+geometry, and every subsystem (tether, aero, fuel, damage, cargo,
+approach) has a measured delta assert.
 
 ## Layout
 
@@ -123,6 +150,7 @@ game/src/weather_cells_8.js        8 weather cells, light phases
 game/src/rival_pilots_ai_8.js      8 rival whip policies
 game/src/contracts_modes_16x5.js   5 modes, 16 contracts
 game/src/harbour_dispatch_season_12.js 12 shifts, moving front, rep, league
+game/src/lantern_chain_navigation.js 12 lanterns, corridor shelter, snuffing
 game/src/cockpit_avionics_hud.js   horizon/AOA/tapes/radar/ILS/screens
 game/src/world_terrain_weather_3d.js deterministic Canvas2D 3D renderer
 game/src/input.js, audio.js        keyboard/mouse, procedural WebAudio
