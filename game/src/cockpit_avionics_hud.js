@@ -11,6 +11,8 @@ import { MODES, CONTRACTS, contractProgress } from './contracts_modes_16x5.js';
 import { FLAP_NOTCHES } from './aero_trim_stall.js';
 import { fuelPct, enduranceClock } from './fuel_reserve_burn.js';
 import { checklistLabel } from './approach_landing_physics.js';
+import { HARBOUR_NAME, DISPATCH_SHIFTS, dispatchForSortie, leagueTable,
+  playerRank, repTier, unlockedShifts } from './harbour_dispatch_season_12.js';
 import { drawAircraft } from './world_terrain_weather_3d.js';
 
 const INK = 'rgba(7,14,28,0.78)', LINE = 'rgba(140,220,255,0.55)';
@@ -35,7 +37,7 @@ function drawHorizon(ctx, state) {
   const pitchPx = p.pitch * 190;
   // pitch ladder
   for (const deg of [-20, -10, 10, 20]) {
-    const y = pitchPx - deg * 3.4, w = deg % 20 === 0 ? 150 : 96;
+    const y = pitchPx - deg * 3.4, w = deg % 20 === 0 ? 128 : 82;
     ctx.strokeStyle = 'rgba(160,235,255,0.85)'; ctx.lineWidth = 2.4;
     ctx.beginPath(); ctx.moveTo(-w, y); ctx.lineTo(-34, y); ctx.moveTo(34, y); ctx.lineTo(w, y); ctx.stroke();
     text(ctx, String(Math.abs(deg)), -w - 8, y + 5, 14, DIM, 'right');
@@ -43,8 +45,8 @@ function drawHorizon(ctx, state) {
   }
   // horizon line with centre gap
   ctx.strokeStyle = '#bff1ff'; ctx.lineWidth = 3.4;
-  ctx.beginPath(); ctx.moveTo(-215, pitchPx); ctx.lineTo(-46, pitchPx);
-  ctx.moveTo(46, pitchPx); ctx.lineTo(215, pitchPx); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-178, pitchPx); ctx.lineTo(-46, pitchPx);
+  ctx.moveTo(46, pitchPx); ctx.lineTo(178, pitchPx); ctx.stroke();
   ctx.restore();
   // fixed aircraft symbol + flight-path vector
   ctx.strokeStyle = AMBER; ctx.lineWidth = 4;
@@ -92,6 +94,7 @@ function drawTapes(ctx, state) {
     text(ctx, title, x + 46, 262, 14, DIM, 'center');
     for (let i = -3; i <= 3; i++) {
       const v = Math.round((value + i * step) / step) * step, y = 372 - (v - value) / step * 34;
+      if (y < 298 || y > 452 || Math.abs(y - 372) < 30) continue; // titles + centre box stay clear
       text(ctx, fmt(v), x + 46, y + 5, 15, i === 0 ? 'transparent' : DIM, 'center');
     }
     ctx.fillStyle = 'rgba(255,211,77,0.92)'; ctx.beginPath(); ctx.roundRect(x + 8, 352, 76, 40, 8); ctx.fill();
@@ -171,7 +174,7 @@ function drawRadarAdf(ctx, state) {
 
 function drawChecklist(ctx, state) {
   if (!state.showChecklist) return;
-  const list = state.activeChecklist, x = 954, y = 96, w = 308;
+  const list = state.activeChecklist, x = 862, y = 96, w = 292;
   const h = 52 + list.items.length * 30;
   panel(ctx, x, y, w, h, 14);
   text(ctx, `${list.kind === 'landing' ? 'LANDING CHECK' : 'TAKEOFF CHECK'} ${checklistLabel(list)}`,
@@ -207,9 +210,20 @@ export function drawHud(ctx, state) {
   drawRadarAdf(ctx, state);
   drawChecklist(ctx, state);
   // sortie + objective (top-left)
-  panel(ctx, 18, 14, 392, 74, 12);
+  panel(ctx, 18, 14, 392, 96, 12);
   text(ctx, state.sortie.name.toUpperCase(), 34, 42, 19, TXT, 'left', 900);
-  text(ctx, state.objectiveText, 34, 68, 15.5, AMBER);
+  text(ctx, state.objectiveText, 34, 66, 15.5, AMBER);
+  const dsp = state.dispatchInfo;
+  // shortened + auto-fit so the dispatch line always ends inside the
+  // 392 px panel (text starts x34, panel edge x410) in every shot
+  const dspLine = dsp ? `${HARBOUR_NAME.toUpperCase()} ${dsp.shiftIdx + 1}/12 · FRONT +${dsp.windDeltaKt}KT · PAY x${dsp.rewardMult}`
+    : HARBOUR_NAME.toUpperCase();
+  let dspSize = 13.5;
+  ctx.font = `800 ${dspSize}px system-ui, sans-serif`;
+  while (ctx.measureText(dspLine).width > 360 && dspSize > 11) {
+    dspSize -= 0.5; ctx.font = `800 ${dspSize}px system-ui, sans-serif`;
+  }
+  text(ctx, dspLine, 34, 92, dspSize, GREEN, 'left', 800);
   // checklist / beacon chip (top-right)
   const chip = `CHK ${checklistLabel(state.activeChecklist)}${state.adf ? ` • BCN ${state.adf.rangeNm.toFixed(1)} NM` : ''}`;
   panel(ctx, 954, 14, 308, 44, 10);
@@ -233,110 +247,202 @@ export function drawHud(ctx, state) {
     ctx.fillStyle = 'rgba(190,32,24,0.94)'; ctx.fill();
     text(ctx, state.warning, 640, 245, 24, '#fff', 'center', 900);
   }
-  if (state.msg) text(ctx, state.msg, 640, 724, 19, TXT, 'center', 800);
+  if (state.msg) {
+    ctx.font = '800 18px system-ui, sans-serif';
+    const mw = ctx.measureText(state.msg).width + 36;
+    ctx.beginPath(); ctx.roundRect(640 - mw / 2, 700, mw, 34, 10);
+    ctx.fillStyle = 'rgba(7,14,28,0.82)'; ctx.fill();
+    ctx.strokeStyle = LINE; ctx.lineWidth = 1.4; ctx.stroke();
+    text(ctx, state.msg, 640, 723, 18, TXT, 'center', 800);
+  }
   if (state.paused) { panel(ctx, 520, 330, 240, 84, 16);
     text(ctx, 'PAUSED', 640, 382, 34, TXT, 'center', 900); }
 }
 
+// Lantern Harbour backdrop: lighthouse beam, quay cranes, cargo ship and
+// lantern buoys with water reflections — the place every sortie flies from.
+function drawHarbourBackdrop(ctx, state) {
+  const horizon = 512;
+  ctx.fillStyle = 'rgba(10,24,44,0.88)';
+  ctx.fillRect(0, horizon, 1280, 288); // harbour water
+  // quay skyline + cranes (right side, behind panels' right edge)
+  ctx.fillStyle = '#12263f';
+  ctx.fillRect(880, horizon - 26, 400, 26);
+  for (const cx of [950, 1080, 1200]) {
+    ctx.fillRect(cx, horizon - 128, 12, 104);
+    ctx.fillRect(cx - 58, horizon - 128, 128, 10);
+    ctx.fillRect(cx + 58, horizon - 118, 3, 44);
+    ctx.fillStyle = '#ffd34d'; ctx.fillRect(cx + 50, horizon - 76, 18, 12);
+    ctx.fillStyle = '#12263f';
+  }
+  // cargo ship with container stacks + lantern string
+  ctx.fillStyle = '#0d1e33';
+  ctx.beginPath(); ctx.moveTo(660, horizon - 4); ctx.lineTo(880, horizon - 4);
+  ctx.lineTo(852, horizon + 22); ctx.lineTo(688, horizon + 22); ctx.closePath(); ctx.fill();
+  const boxCols = ['#c65a3a', '#2f7f8f', '#c9a13b', '#4a6fa5', '#7a4a8f'];
+  boxCols.forEach((c, i) => { ctx.fillStyle = c;
+    ctx.fillRect(692 + i * 34, horizon - 30 - (i % 2) * 16, 30, 15);
+    ctx.fillRect(692 + i * 34, horizon - 15, 30, 13); });
+  ctx.fillStyle = '#e8eef4'; ctx.fillRect(838, horizon - 52, 30, 48);
+  ctx.fillStyle = '#ffe9a3';
+  for (let i = 0; i < 9; i++) { ctx.beginPath();
+    ctx.arc(676 + i * 24, horizon - 44 + Math.sin(i * 1.1) * 5, 3.2, 0, 7); ctx.fill(); }
+  // lighthouse on the breakwater, beam sweeping the roads
+  const lx = 612, ly = horizon;
+  ctx.fillStyle = '#0d1e33'; ctx.fillRect(lx - 70, ly - 8, 150, 14);
+  for (let i = 0; i < 5; i++) { ctx.fillStyle = i % 2 ? '#e84f3d' : '#f2f5f8';
+    const w = 30 - i * 3; ctx.fillRect(lx - w / 2, ly - 34 - i * 26, w, 26); }
+  ctx.fillStyle = '#14213a'; ctx.fillRect(lx - 13, ly - 182, 26, 20);
+  const beamA = Math.sin(state.t * 0.45) * 0.5 - 0.35;
+  const grad = ctx.createLinearGradient(lx, ly - 172, lx + Math.cos(beamA) * 460, ly - 172 + Math.sin(beamA) * 460);
+  grad.addColorStop(0, 'rgba(255,233,163,0.55)'); grad.addColorStop(1, 'rgba(255,233,163,0)');
+  ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(lx, ly - 172);
+  ctx.lineTo(lx + Math.cos(beamA - 0.07) * 460, ly - 172 + Math.sin(beamA - 0.07) * 460);
+  ctx.lineTo(lx + Math.cos(beamA + 0.07) * 460, ly - 172 + Math.sin(beamA + 0.07) * 460);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(lx, ly - 172, 8, 0, 7); ctx.fillStyle = '#fff3c4'; ctx.fill();
+  // lantern buoys + reflections
+  for (let i = 0; i < 7; i++) {
+    const bx = 640 + i * 92, by = horizon + 52 + (i % 3) * 34;
+    ctx.fillStyle = i % 2 ? '#ffd34d' : '#ff8a5a';
+    ctx.beginPath(); ctx.arc(bx, by, 5, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,211,77,0.35)';
+    ctx.fillRect(bx - 2, by + 8, 4, 26 + (i % 3) * 10);
+  }
+  ctx.fillStyle = 'rgba(255,233,163,0.30)';
+  ctx.fillRect(lx - 3, ly + 10, 6, 92); // lighthouse reflection
+}
+
 export function drawMenu(ctx, state) {
   const g = ctx.createLinearGradient(0, 0, 0, 800);
-  g.addColorStop(0, '#1d4e89'); g.addColorStop(0.6, '#7db8dd'); g.addColorStop(1, '#2a5d7a');
+  g.addColorStop(0, '#2a3f7d'); g.addColorStop(0.55, '#c96a4a'); g.addColorStop(0.64, '#f2a65a');
+  g.addColorStop(0.65, '#1d4258'); g.addColorStop(1, '#10283e');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 1280, 800);
-  drawAircraft(ctx, 930, 300, 460, -0.42, state.aircraft.hue, { flame: true, t: state.t, hook: true });
-  text(ctx, 'WHIPLINE', 56, 104, 76, '#fff', 'left', 900);
-  text(ctx, 'SKYHOOK & CARRIER FLIGHT SIM', 60, 140, 24, AMBER, 'left', 800);
-  text(ctx, 'Every tether whip trades G-load for Mach surge, fuel burn & hull stress.', 60, 172, 18, TXT);
-  panel(ctx, 48, 196, 560, 300, 16);
-  text(ctx, 'MODE  (↑↓ or click)', 72, 232, 16, DIM);
+  ctx.beginPath(); ctx.arc(1010, 470, 52, 0, 7); ctx.fillStyle = '#fff3c4'; ctx.fill();
+  drawHarbourBackdrop(ctx, state);
+  drawAircraft(ctx, 950, 252, 400, -0.4, state.aircraft.hue, { flame: true, t: state.t, hook: true });
+  text(ctx, 'LANTERN HARBOUR', 52, 96, 62, '#fff', 'left', 900);
+  text(ctx, 'WHIP — SKYHOOK RESCUE OVER THE CARRIER ROADS', 56, 132, 22, AMBER, 'left', 800);
+  text(ctx, 'A 3.8G whip buys +195 kt, paid in fuel, cable and hull.', 56, 164, 18, TXT);
+  panel(ctx, 48, 188, 560, 292, 16);
+  text(ctx, 'MODE  (UP / DOWN or click)', 72, 224, 16, DIM);
   MODES.forEach((m, i) => {
-    const y = 266 + i * 44, sel = i === state.modeIdx;
+    const y = 258 + i * 44, sel = i === state.modeIdx;
     if (sel) { ctx.fillStyle = 'rgba(255,211,77,0.92)'; ctx.beginPath();
       ctx.roundRect(64, y - 28, 528, 40, 10); ctx.fill(); }
     text(ctx, `${i + 1}. ${m.name}`, 80, y, 21, sel ? '#14213a' : TXT, 'left', 800);
   });
-  panel(ctx, 48, 512, 560, 168, 16);
+  panel(ctx, 48, 496, 560, 176, 16);
   const a = state.aircraft, s = state.sortie;
-  text(ctx, `AIRCRAFT ←→   ${a.name} · ${a.role}`, 72, 548, 19, TXT, 'left', 800);
-  text(ctx, `SORTIE  Tab   ${s.name} · ${BIOMES.find(b => b.id === s.biome).name}`, 72, 582, 18, TXT);
-  text(ctx, `WEATHER  Q   ${WEATHER_CELLS[state.weatherIdx].name} · ${LIGHT_PHASES[state.lightIdx].name} (E)`, 72, 614, 18, TXT);
-  text(ctx, 'ENTER  briefing → fly      H  hangar / upgrades', 72, 650, 18, AMBER, 'left', 800);
-  panel(ctx, 656, 512, 576, 168, 16);
-  text(ctx, '8 aircraft · 40 upgrades · 24 sorties · 8 weather cells', 680, 548, 18, TXT, 'left', 800);
-  text(ctx, '8 rival pilots · 14 live ATC tracks · 16 contracts · 5 modes', 680, 580, 18, TXT);
-  text(ctx, 'Space latch/release · B flaps · G gear · T/R trim · 1-5 checklist', 680, 614, 17, DIM);
-  text(ctx, 'Arrows/WASD fly · Shift/Ctrl throttle · X drop cargo · P pause', 680, 644, 17, DIM);
+  text(ctx, `AIRCRAFT LEFT/RIGHT   ${a.name} · ${a.role}`, 72, 532, 18, TXT, 'left', 800);
+  text(ctx, `SORTIE  Tab   ${s.name} · ${BIOMES.find(b => b.id === s.biome).name}`, 72, 566, 18, TXT);
+  text(ctx, `WEATHER  Q   ${WEATHER_CELLS[state.weatherIdx].name} · ${LIGHT_PHASES[state.lightIdx].name} (E)`, 72, 598, 18, TXT);
+  text(ctx, 'ENTER  briefing, then fly      H  hangar / upgrades', 72, 640, 18, AMBER, 'left', 800);
+  panel(ctx, 656, 496, 576, 176, 16);
+  const dsp = state.dispatchInfo;
+  text(ctx, '12 dispatch shifts · front walks the 8 biomes', 680, 532, 18, TXT, 'left', 800);
+  text(ctx, dsp ? `Shift ${dsp.shiftIdx + 1}: ${dsp.shift.name} · ${dsp.label}` : '', 680, 562, 17, GREEN, 'left', 800);
+  text(ctx, '8 aircraft · 40 upgrades · 24 sorties · 8 weather cells', 680, 594, 17, TXT);
+  text(ctx, 'Space latch/release · B flaps · G gear · T/R trim · 1-5 checklist', 680, 626, 16, DIM);
+  text(ctx, 'Arrows/WASD fly · Shift/Ctrl throttle · X drop cargo · P pause', 680, 652, 16, DIM);
 }
 
 export function drawBriefing(ctx, state) {
-  ctx.fillStyle = '#0d1b30'; ctx.fillRect(0, 0, 1280, 800);
+  const g = ctx.createLinearGradient(0, 0, 0, 800);
+  g.addColorStop(0, '#16294d'); g.addColorStop(0.5, '#3d3a63'); g.addColorStop(1, '#0d1b30');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 1280, 800);
   const a = fleetStats(state.aircraftIdx, state.tiers), s = state.sortie;
-  text(ctx, `BRIEFING — ${s.name.toUpperCase()}`, 40, 52, 32, '#fff', 'left', 900);
-  text(ctx, `${MODES[state.modeIdx].name} · ${WEATHER_CELLS[state.weatherIdx].name} · ${LIGHT_PHASES[state.lightIdx].name} · wind ${s.windKt} kt · par ${s.parSec}s`,
-    40, 82, 17, AMBER);
-  // cutaway + weight/fuel/CG
-  panel(ctx, 32, 104, 452, 330, 16);
-  text(ctx, `${a.name} — ${a.role}`, 52, 138, 20, TXT, 'left', 800);
-  drawAircraft(ctx, 258, 226, 360, -0.06, a.hue, { hook: true, gear: true, t: state.t });
+  const season = state.dispatch, dsp = state.dispatchInfo
+    || dispatchForSortie(season ? season.shiftIdx : 0, s.biome);
+  text(ctx, `${HARBOUR_NAME.toUpperCase()} BRIEFING — ${s.name.toUpperCase()}`, 40, 46, 30, '#fff', 'left', 900);
+  text(ctx, `${MODES[state.modeIdx].name} · ${WEATHER_CELLS[state.weatherIdx].name} · ${LIGHT_PHASES[state.lightIdx].name} · wind ${s.windKt} kt + front ${dsp.windDeltaKt} kt · par ${s.parSec}s · pay x${dsp.rewardMult}`,
+    40, 74, 16.5, AMBER);
+  // aircraft cutaway: title clear above, labels in the four corners, the
+  // airframe between them touching no text
+  panel(ctx, 32, 90, 430, 334, 16);
+  text(ctx, `${a.name} — ${a.role}`, 52, 122, 20, TXT, 'left', 800);
+  drawAircraft(ctx, 247, 222, 238, -0.05, a.hue, { hook: true, gear: true, t: state.t });
   ctx.strokeStyle = LINE; ctx.lineWidth = 1.6;
-  for (const [x1, y1, x2, y2, label] of [
-    [300, 196, 404, 158, `ADF ${a.adfNm} NM`], [150, 262, 62, 304, `WINCH ${a.winchG}G`],
-    [110, 200, 52, 166, `WIRE ${a.wireKt} KT`], [380, 238, 452, 288, `STALL ${a.stallKt} KT`]]) {
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-    text(ctx, label, x2, y2 - 6, 14, DIM, x2 > 300 ? 'right' : 'left', 800);
+  for (const [x1, y1, x2, y2, label, align] of [
+    [330, 196, 442, 152, `ADF ${a.adfNm} NM`, 'right'],
+    [150, 252, 52, 300, `WINCH ${a.winchG}G`, 'left'],
+    [140, 190, 52, 152, `WIRE ${a.wireKt} KT`, 'left'],
+    [352, 238, 442, 300, `STALL ${a.stallKt} KT`, 'right']]) {
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2 - 8); ctx.stroke();
+    text(ctx, label, x2, y2, 14.5, DIM, align, 800);
   }
   const rows = [['WEIGHT', `${Math.round(a.weightKg)} KG`, a.weightKg / 60],
     ['FUEL', `${a.fuelKg} KG · BINGO 18%`, a.fuelKg / 12],
     ['CARGO', `${a.cargoKg} KG MAX`, a.cargoKg / 26],
     ['CG', `${a.cgPct}% MAC`, a.cgPct * 2.4]];
   rows.forEach(([label, val, pct], i) => {
-    const y = 322 + i * 27;
-    text(ctx, label, 52, y + 12, 15, DIM, 'left', 800);
-    bar(ctx, 140, y, 190, Math.min(100, pct), i === 1 ? AMBER : GREEN);
-    text(ctx, val, 466, y + 12, 15, TXT, 'right', 800);
+    const y = 326 + i * 25;
+    text(ctx, label, 52, y + 11, 14.5, DIM, 'left', 800);
+    bar(ctx, 132, y, 176, Math.min(100, pct), i === 1 ? AMBER : GREEN);
+    text(ctx, val, 442, y + 11, 14.5, TXT, 'right', 800);
   });
-  // upgrades
-  panel(ctx, 32, 448, 452, 212, 16);
-  text(ctx, 'UPGRADES  (H to cycle system, U to fit next tier)', 52, 482, 16, DIM, 'left', 800);
+  // upgrades: pips end well before the tier name, nothing clipped
+  panel(ctx, 32, 438, 430, 194, 16);
+  text(ctx, 'UPGRADES  (H cycle system, U fit next tier)', 52, 470, 15.5, DIM, 'left', 800);
   UPGRADE_SYSTEMS.forEach((sys, i) => {
-    const y = 514 + i * 29, sel = i === state.upgradeSel;
-    text(ctx, sys.name, 52, y, 17, sel ? AMBER : TXT, 'left', sel ? 900 : 700);
+    const y = 500 + i * 28, sel = i === state.upgradeSel;
+    text(ctx, sys.name, 52, y, 16.5, sel ? AMBER : TXT, 'left', sel ? 900 : 700);
     for (let t = 0; t < 4; t++) {
       ctx.fillStyle = t <= state.tiers[i] ? GREEN : 'rgba(255,255,255,0.18)';
-      ctx.beginPath(); ctx.roundRect(250 + t * 40, y - 14, 32, 15, 4); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(196 + t * 34, y - 13, 27, 14, 4); ctx.fill();
     }
-    text(ctx, UPGRADE_TIERS[state.tiers[i]], 466, y, 14, DIM, 'right');
+    text(ctx, UPGRADE_TIERS[state.tiers[i]], 442, y, 14, DIM, 'right');
   });
   // 24 sorties
-  panel(ctx, 500, 104, 404, 556, 16);
-  text(ctx, '24 NAMED SORTIES · 8 BIOMES', 520, 138, 17, DIM, 'left', 800);
+  panel(ctx, 478, 90, 400, 542, 16);
+  text(ctx, '24 NAMED SORTIES · 8 BIOMES', 498, 122, 17, DIM, 'left', 800);
   SORTIES.forEach((so, i) => {
     const col = i < 12 ? 0 : 1, rowI = i % 12;
-    const x = 520 + col * 196, y = 170 + rowI * 40;
+    const x = 498 + col * 196, y = 152 + rowI * 40;
     const sel = so === s;
     if (sel) { ctx.fillStyle = 'rgba(255,211,77,0.9)'; ctx.beginPath();
-      ctx.roundRect(x - 8, y - 22, 192, 34, 8); ctx.fill(); }
+      ctx.roundRect(x - 8, y - 22, 192, 36, 8); ctx.fill(); }
     text(ctx, so.name, x, y, 14.5, sel ? '#14213a' : TXT, 'left', sel ? 900 : 600);
     text(ctx, BIOMES.find(b => b.id === so.biome).name, x, y + 15, 12, sel ? '#445' : DIM);
   });
-  // weather + rivals + contracts
-  panel(ctx, 920, 104, 328, 268, 16);
-  text(ctx, '8 WEATHER CELLS', 940, 138, 17, DIM, 'left', 800);
+  // weather cells, front marker on the cell the front is feeding
+  panel(ctx, 894, 90, 354, 238, 16);
+  text(ctx, '8 WEATHER CELLS', 914, 122, 17, DIM, 'left', 800);
   WEATHER_CELLS.forEach((w, i) => {
-    const y = 166 + i * 26, sel = i === state.weatherIdx;
-    text(ctx, `${w.name} · ${w.windKt}kt`, 940, y, 15.5, sel ? AMBER : TXT, 'left', sel ? 900 : 600);
+    const y = 148 + i * 23, sel = i === state.weatherIdx;
+    text(ctx, `${w.name} · ${w.windKt}kt`, 914, y, 15.5, sel ? AMBER : TXT, 'left', sel ? 900 : 600);
   });
-  panel(ctx, 920, 386, 328, 274, 16);
-  text(ctx, '8 RIVAL PILOTS', 940, 420, 17, DIM, 'left', 800);
-  RIVAL_PILOTS.forEach((r, i) => {
-    const y = 448 + i * 26;
-    ctx.fillStyle = `hsl(${r.hue} 75% 58%)`; ctx.beginPath(); ctx.arc(950, y - 5, 7, 0, 7); ctx.fill();
-    text(ctx, `${r.name} — ${r.motto}`, 966, y, 14.5, TXT);
+  text(ctx, `Front over ${dsp.frontBiome.name}: +${dsp.windDeltaKt} kt here, pay x${dsp.rewardMult}`,
+    914, 322, 14.5, GREEN, 'left', 800);
+  // harbour league: player + 8 rivals, points and last-shift gain
+  panel(ctx, 894, 342, 354, 290, 16);
+  text(ctx, `HARBOUR LEAGUE · YOU #${season ? playerRank(season) : 9} OF 9`, 914, 374, 17, DIM, 'left', 800);
+  if (season) leagueTable(season).forEach((row, i) => {
+    const y = 402 + i * 26;
+    if (row.player) { ctx.fillStyle = 'rgba(255,211,77,0.18)'; ctx.beginPath();
+      ctx.roundRect(906, y - 19, 330, 25, 7); ctx.fill(); }
+    ctx.fillStyle = `hsl(${row.hue} 75% 58%)`; ctx.beginPath(); ctx.arc(926, y - 5, 7, 0, 7); ctx.fill();
+    text(ctx, `${i + 1}. ${row.name}`, 942, y, 15.5, row.player ? AMBER : TXT, 'left', row.player ? 900 : 700);
+    text(ctx, `${row.points} pts`, 1146, y, 15.5, TXT, 'right', 800);
+    text(ctx, row.delta ? `+${row.delta}` : '—', 1228, y, 14.5, GREEN, 'right', 800);
   });
-  panel(ctx, 32, 674, 1216, 96, 16);
+  // dispatch season strip: 12 shifts, front + reputation unlocks + contracts
+  panel(ctx, 32, 646, 1216, 122, 16);
+  const rep = season ? season.reputation : 0;
+  text(ctx, `DISPATCH SEASON · SHIFT ${dsp.shiftIdx + 1}/12 ${dsp.shift.name.toUpperCase()} · REP ${rep} ${repTier(rep).name.toUpperCase()} · ${unlockedShifts(rep)}/12 SHIFTS UNLOCKED · N NEXT SHIFT`,
+    52, 678, 16.5, TXT, 'left', 900);
+  DISPATCH_SHIFTS.forEach((sh, i) => {
+    const x = 52 + i * 62, y = 692, cur = i === dsp.shiftIdx, locked = rep < sh.repReq;
+    ctx.fillStyle = cur ? AMBER : locked ? 'rgba(255,255,255,0.14)' : 'rgba(124,252,154,0.55)';
+    ctx.beginPath(); ctx.roundRect(x, y, 52, 26, 7); ctx.fill();
+    text(ctx, locked ? `R${sh.repReq}` : String(i + 1), x + 26, y + 18, 14,
+      cur ? '#14213a' : locked ? DIM : '#0d2a18', 'center', 900);
+  });
   const gold = contractProgress(state.stats).filter(c => c.grade === 'gold').length;
-  text(ctx, `16 CONTRACTS · ${gold} GOLD SO FAR · ${CONTRACTS[state.contractIdx % 16].name}: ${CONTRACTS[state.contractIdx % 16].metric} gold ${CONTRACTS[state.contractIdx % 16].gold}`,
-    52, 708, 17, TXT, 'left', 800);
-  text(ctx, 'ENTER launch · Esc menu · Tab sortie · Q weather · E light · ←→ aircraft', 52, 742, 17, AMBER, 'left', 800);
+  text(ctx, `16 contracts · ${gold} gold · ${CONTRACTS[state.contractIdx % 16].name} gold ${CONTRACTS[state.contractIdx % 16].gold}`,
+    812, 710, 15.5, AMBER, 'left', 800);
+  text(ctx, 'ENTER launch · Esc menu · Tab sortie · Q weather · E light · LEFT/RIGHT aircraft',
+    52, 748, 16.5, AMBER, 'left', 800);
 }
 
 export function drawDebrief(ctx, state) {
@@ -349,6 +455,8 @@ export function drawDebrief(ctx, state) {
     ['Rings / gates', `${state.stats.gates}`], ['Wake-stalls', state.stats.wakeStalls],
     ['Fuel left', `${fuelPct(state.fuel)}%`], ['Hull / cable', `${Math.round(state.dmg.hull)}% / ${Math.round(state.dmg.cablePct)}%`],
     ['Checklists complete', state.stats.checklists], ['Near misses', state.stats.nearMiss],
+    ...(state.dispatchRecord ? [['Dispatch shift',
+      `${state.dispatchRecord.shiftIdx + 1}/12 · ${state.dispatchRecord.credits} cr · rep ${state.dispatchRecord.reputation} · league #${state.dispatchRecord.playerRank}`]] : []),
   ];
   rows.forEach(([k, v], i) => {
     const y = 272 + i * 38;

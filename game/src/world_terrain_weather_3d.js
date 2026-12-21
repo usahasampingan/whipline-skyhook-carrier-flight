@@ -10,10 +10,10 @@ export const VIEW = { w: 1280, h: 800, focal: 800 };
 const hash = (n) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
 const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
-export function makeCamera(plane, dist = 105, height = 26, headingOff = 0) {
+export function makeCamera(plane, dist = 105, height = 26, headingOff = 0, pitch = -0.045) {
   const h = plane.heading + headingOff;
   return { x: plane.x - Math.sin(h) * dist, y: plane.y + height,
-    z: plane.z - Math.cos(h) * dist, heading: h, pitch: -0.045 };
+    z: plane.z - Math.cos(h) * dist, heading: h, pitch };
 }
 
 export function project3d(cam, p) {
@@ -29,7 +29,8 @@ export function project3d(cam, p) {
 }
 
 function poly(ctx, pts, fill, stroke, width = 2) {
-  if (pts.length < 2) return;
+  pts = pts.filter(Boolean); // points behind the camera project to null
+  if (pts.length < 3) return;
   ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
   ctx.closePath();
@@ -131,7 +132,9 @@ function drawSky(ctx, state) {
 }
 
 function drawTerrain(ctx, state, cam) {
-  const horizon = 470 + state.plane.pitch * 120;
+  // ridge horizon tracks camera pitch (default -0.045 keeps cover/rescue
+  // framing); a pitched-down approach camera lifts the shore with the sea grid
+  const horizon = 470 + state.plane.pitch * 120 + (cam.pitch + 0.045) * 800;
   // ridge layers
   for (let layer = 0; layer < 3; layer++) {
     const base = horizon - layer * 46, amp = 120 - layer * 30;
@@ -218,46 +221,171 @@ function drawCarrier(ctx, cam, deck, state) {
   if (!deck) return;
   const heave = Math.sin(state.t * 0.55) * state.wx.seaState * 1.9;
   const c = (dx, dz, dy = 26) => project3d(cam, { x: deck.x + dx, y: dy + heave, z: deck.z + dz });
-  const sternL = c(-38, -165), sternR = c(38, -165), bowR = c(30, 165), bowL = c(-30, 165);
+  // full-size flight deck: 150 m beam, 560 m long, island, wires, lights
+  const sternL = c(-75, -280), sternR = c(75, -280), bowR = c(58, 280), bowL = c(-58, 280);
   if (!sternL || !bowR) return;
-  // wake foam
-  poly(ctx, [c(-52, -420, 2), c(52, -420, 2), sternR, sternL], 'rgba(230,246,255,0.4)', null);
-  poly(ctx, [sternL, sternR, bowR, bowL], state.lightIdx === 2 ? '#1c2a42' : '#33455f', '#0b1526', 3);
-  // angled landing strip + centreline + wires
-  const strip = [c(-16, -160, 27), c(6, -160, 27), c(22, 150, 27), c(2, 150, 27)];
-  poly(ctx, strip, 'rgba(16,24,40,0.9)', null);
-  for (let i = 0; i < 9; i++) {
-    const z0 = -150 + i * 36;
-    line(ctx, c(-5 + (z0 + 160) * 0.045, z0, 28), c(-5 + (z0 + 178) * 0.045, z0 + 18, 28),
-      'rgba(255,255,255,0.85)', Math.max(1.5, 5 * (sternL.scale || 0.2)));
+  // Screen-space clamps: deck furniture is sized from each point's own
+  // projection scale but capped in pixels, so a close approach (stern scale
+  // >3) can never blow lights, wires or the deck number into giant blobs.
+  const clamp = (lo, hi, v) => Math.max(lo, Math.min(hi, v));
+  // hull sides + short wake foam trailing toward the viewer
+  poly(ctx, [c(-95, -430, 2), c(95, -430, 2), sternR, sternL], 'rgba(230,246,255,0.26)', null);
+  poly(ctx, [sternL, sternR, c(75, -280, 2), c(-75, -280, 2)], '#101c2e', null);
+  poly(ctx, [sternL, sternR, bowR, bowL], state.lightIdx === 2 ? '#22344f' : '#3a4f6e', '#0b1526', 3);
+  // angled landing strip + centreline dashes + arrestor wires
+  poly(ctx, [c(-34, -272, 27), c(10, -272, 27), c(44, 255, 27), c(2, 255, 27)],
+    'rgba(13,20,36,0.94)', 'rgba(255,255,255,0.35)', 2);
+  for (let i = 0; i < 11; i++) {
+    const z0 = -255 + i * 48, x0 = -12 + (z0 + 272) * 0.066;
+    const a = c(x0, z0, 28);
+    line(ctx, a, c(x0 + 1.6, z0 + 24, 28),
+      'rgba(255,255,255,0.9)', a ? clamp(2, 5, 4 * a.scale) : 2);
   }
   for (let i = 0; i < 4; i++) {
-    const z = -118 + i * 15;
-    line(ctx, c(-15 + (z + 160) * 0.045, z, 28), c(7 + (z + 160) * 0.045, z, 28),
-      i === 2 ? '#ffd34d' : 'rgba(255,255,255,0.55)', 2.5);
+    const z = -205 + i * 26, x0 = -33 + (z + 272) * 0.066;
+    const a = c(x0, z, 28);
+    line(ctx, a, c(x0 + 43, z, 28),
+      i === 2 ? '#ffd34d' : 'rgba(255,255,255,0.6)', a ? clamp(2.5, 5, 3.5 * a.scale) : 2.5);
   }
-  // island tower + mast
-  const isl = c(34, 30, 26), islTop = c(34, 30, 86);
+  // deck number on the bow, sized from the bow's own scale
+  const numP = c(0, 205, 28);
+  if (numP && numP.scale > 0.3) {
+    ctx.save(); ctx.translate(numP.x, numP.y); ctx.scale(1, 0.42);
+    ctx.font = `900 ${Math.round(clamp(28, 64, 80 * numP.scale))}px system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,0.88)';
+    ctx.fillText('07', 0, 0); ctx.restore();
+  }
+  // island tower on the starboard side: bridge windows, mast, beacon, flood
+  const isl = c(66, 55, 26), islTop = c(66, 55, 150);
   if (isl && islTop) {
-    const w = Math.max(8, 30 * isl.scale);
-    ctx.fillStyle = state.lightIdx === 2 ? '#24344e' : '#43597a';
+    const w = clamp(14, 84, 58 * isl.scale);
+    const floodR = clamp(60, 150, 190 * isl.scale + 30);
+    const flood = ctx.createRadialGradient(islTop.x, islTop.y + 20, 4, islTop.x, islTop.y + 20, floodR);
+    flood.addColorStop(0, 'rgba(255,240,190,0.20)'); flood.addColorStop(1, 'rgba(255,240,190,0)');
+    ctx.fillStyle = flood;
+    ctx.fillRect(islTop.x - floodR, islTop.y + 20 - floodR, floodR * 2, floodR * 2);
+    ctx.fillStyle = state.lightIdx === 2 ? '#2b3f5e' : '#4d6584';
     ctx.fillRect(islTop.x - w / 2, islTop.y, w, isl.y - islTop.y);
     ctx.strokeStyle = '#0b1526'; ctx.lineWidth = 2.5;
     ctx.strokeRect(islTop.x - w / 2, islTop.y, w, isl.y - islTop.y);
     ctx.fillStyle = '#ffe9a3';
-    for (let i = 0; i < 4; i++) ctx.fillRect(islTop.x - w / 2 + 3, islTop.y + 6 + i * (isl.y - islTop.y) / 4.4, w - 6, 3.5);
-    line(ctx, islTop, { x: islTop.x, y: islTop.y - w * 0.9 }, '#0b1526', 3);
-    ctx.beginPath(); ctx.arc(islTop.x, islTop.y - w * 0.95, 4, 0, 7);
+    for (let i = 0; i < 5; i++)
+      ctx.fillRect(islTop.x - w / 2 + 4, islTop.y + 8 + i * (isl.y - islTop.y) / 5.4, w - 8, clamp(3, 7, 7 * isl.scale));
+    line(ctx, islTop, { x: islTop.x, y: islTop.y - w * 0.85 }, '#0b1526', 3.5);
+    ctx.beginPath(); ctx.arc(islTop.x, islTop.y - w * 0.9, clamp(3.5, 7, 8 * isl.scale), 0, 7);
     ctx.fillStyle = Math.sin(state.t * 5) > 0 ? '#ff5a4d' : '#7a2018'; ctx.fill();
   }
-  // edge lights
-  for (let i = 0; i <= 10; i++) {
-    const z = -160 + i * 32;
-    for (const dx of [-37 + i * 0.7, 37 - i * 0.7]) {
-      const p = c(dx, z, 28); if (!p) continue;
-      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(2, 5 * p.scale), 0, 7);
-      ctx.fillStyle = state.lightIdx === 2 ? '#ffd34d' : 'rgba(255,240,190,0.8)'; ctx.fill();
+  // meatball (optical landing aid) beside the strip
+  const mb = c(-52, -150, 44);
+  if (mb) {
+    const bw = clamp(18, 40, 32 * mb.scale + 8), bh = clamp(34, 72, 60 * mb.scale + 8);
+    ctx.fillStyle = '#0b1526';
+    ctx.fillRect(mb.x - bw / 2, mb.y - bh / 2, bw, bh);
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.arc(mb.x, mb.y - bh / 3 + i * bh / 3, clamp(2.5, 6, 6.5 * mb.scale), 0, 7);
+      ctx.fillStyle = i === 1 ? '#7cfc9a' : '#ffd34d'; ctx.fill();
     }
+  }
+  // deck edge lights: two small converging rows, radius capped in pixels
+  for (let i = 0; i <= 12; i++) {
+    const z = -272 + i * 45;
+    for (const dx of [-73 + i * 1.3, 73 - i * 1.3]) {
+      const p = c(dx, z, 28); if (!p) continue;
+      ctx.beginPath(); ctx.arc(p.x, p.y, clamp(2.5, 5, 4.5 * p.scale), 0, 7);
+      ctx.fillStyle = state.lightIdx === 2 ? '#ffd34d' : 'rgba(255,240,190,0.85)'; ctx.fill();
+    }
+  }
+}
+
+// Lantern Harbour itself, anchored to the sortie field: lighthouse with a
+// sweeping beam, a container ship at anchor, quay cranes and a lantern-buoy
+// channel, all with reflections on the water. Sea biomes only.
+function drawHarbour(ctx, cam, state) {
+  if (!state.biome.sea) return;
+  const f = state.field;
+  const anchor = state.biome.id === 'carrier' ? (f.deck || f.beacon)
+    : state.biome.id === 'rig' ? (f.beacon || f.deck)
+    : (f.pylons[0] || f.deck || f.beacon); // harbour / dockyard: the crane quay
+  if (!anchor) return;
+  const P = (dx, dy, dz) => project3d(cam, { x: anchor.x + dx, y: dy, z: anchor.z + dz });
+  const reflect = (p, len, color) => {
+    if (!p) return;
+    ctx.fillStyle = color;
+    for (let i = 0; i < 5; i++)
+      ctx.fillRect(p.x - 3 + Math.sin(i * 2.7 + state.t * 2) * 5, p.y + 6 + i * len / 5,
+        6 - i * 0.8, len / 6);
+  };
+  // quay cranes on the far shore
+  for (const dx of [-1250, -820, 980]) {
+    const base = P(dx, 0, 2100), top = P(dx, 300, 2100);
+    if (!base || !top || base.depth > 6500) continue;
+    const w = Math.max(6, 90 * base.scale);
+    ctx.fillStyle = state.lightIdx === 2 ? 'rgba(13,24,42,0.95)' : 'rgba(34,50,74,0.92)';
+    ctx.fillRect(top.x - w * 0.09, top.y, w * 0.18, base.y - top.y);
+    ctx.fillRect(top.x - w * 0.85, top.y, w * 1.7, Math.max(4, w * 0.12));
+    line(ctx, { x: top.x + w * 0.8, y: top.y }, { x: top.x + w * 0.8, y: top.y + (base.y - top.y) * 0.45 },
+      'rgba(15,26,44,0.9)', 2);
+    ctx.fillStyle = '#ffd34d';
+    ctx.fillRect(top.x + w * 0.8 - 6, top.y + (base.y - top.y) * 0.45, 12, 9);
+  }
+  // container ship at anchor, lantern string along the rail
+  const ship = P(-620, 0, 1750);
+  if (ship && ship.depth < 6500) {
+    const w = 560 * ship.scale, h = 64 * ship.scale;
+    poly(ctx, [{x:ship.x-w/2,y:ship.y-h*0.4},{x:ship.x+w/2,y:ship.y-h*0.4},
+      {x:ship.x+w*0.42,y:ship.y+4},{x:ship.x-w*0.42,y:ship.y+4}], '#16283f', '#0b1526', 2.5);
+    const cols = ['#c65a3a', '#2f7f8f', '#c9a13b', '#4a6fa5', '#7a4a8f', '#3f8f5a'];
+    cols.forEach((col, i) => { ctx.fillStyle = col;
+      const bx = ship.x - w * 0.4 + i * w * 0.13;
+      ctx.fillRect(bx, ship.y - h * 0.4 - 26 * ship.scale, w * 0.115, 24 * ship.scale);
+      if (i % 2) ctx.fillRect(bx, ship.y - h * 0.4 - 50 * ship.scale, w * 0.115, 22 * ship.scale);
+    });
+    ctx.fillStyle = '#e8eef4';
+    ctx.fillRect(ship.x + w * 0.36, ship.y - h * 0.4 - 74 * ship.scale, w * 0.09, 74 * ship.scale);
+    ctx.fillStyle = '#ffe9a3';
+    for (let i = 0; i < 10; i++) { ctx.beginPath();
+      ctx.arc(ship.x - w * 0.46 + i * w * 0.1,
+        ship.y - h * 0.62 + Math.sin(i * 1.15) * 5 * ship.scale, Math.max(1.8, 5 * ship.scale), 0, 7); ctx.fill(); }
+    reflect(ship, 90 * ship.scale + 18, 'rgba(255,233,163,0.28)');
+  }
+  // lighthouse on the breakwater + sweeping beam + reflection
+  const lhBase = P(300, 0, 1950), lhTop = P(300, 300, 1950);
+  if (lhBase && lhTop && lhBase.depth < 7000) {
+    const w = Math.max(10, 64 * lhBase.scale);
+    poly(ctx, [{x:lhBase.x-w*2.2,y:lhBase.y},{x:lhBase.x+w*2.2,y:lhBase.y},
+      {x:lhBase.x+w*1.5,y:lhBase.y+10},{x:lhBase.x-w*1.5,y:lhBase.y+10}], '#12263f', null);
+    for (let i = 0; i < 5; i++) {
+      const f0 = i / 5, f1 = (i + 1) / 5, ww = w * (1 - i * 0.1);
+      ctx.fillStyle = i % 2 ? '#e84f3d' : '#f2f5f8';
+      ctx.fillRect(lhBase.x - ww / 2, lhBase.y + (lhTop.y - lhBase.y) * f1, ww,
+        (lhBase.y - lhTop.y) / 5 + 1);
+    }
+    ctx.fillStyle = '#14213a';
+    ctx.fillRect(lhTop.x - w * 0.34, lhTop.y - 16 * lhBase.scale - 4, w * 0.68, 16 * lhBase.scale + 6);
+    const lampY = lhTop.y - 8 * lhBase.scale - 2;
+    const beamA = Math.sin(state.t * 0.5) * 0.55 + 2.65; // sweep across the roads
+    const bl = 620 * lhBase.scale + 120;
+    const grad = ctx.createLinearGradient(lhTop.x, lampY,
+      lhTop.x + Math.cos(beamA) * bl, lampY + Math.sin(beamA) * bl * 0.35);
+    grad.addColorStop(0, 'rgba(255,233,163,0.5)'); grad.addColorStop(1, 'rgba(255,233,163,0)');
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(lhTop.x, lampY);
+    ctx.lineTo(lhTop.x + Math.cos(beamA) * bl, lampY + Math.sin(beamA) * bl * 0.35 - bl * 0.06);
+    ctx.lineTo(lhTop.x + Math.cos(beamA) * bl, lampY + Math.sin(beamA) * bl * 0.35 + bl * 0.06);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(lhTop.x, lampY, Math.max(4, 13 * lhBase.scale), 0, 7);
+    ctx.fillStyle = '#fff3c4'; ctx.fill();
+    reflect(lhBase, 130 * lhBase.scale + 26, 'rgba(255,233,163,0.34)');
+  }
+  // lantern-buoy channel leading home
+  for (let i = 0; i < 6; i++) {
+    const b = P(-520 + i * 215, 6, 620 + i * 210);
+    if (!b || b.depth > 5500) continue;
+    const r = Math.max(3, 15 * b.scale);
+    poly(ctx, [{x:b.x-r,y:b.y},{x:b.x+r,y:b.y},{x:b.x+r*0.4,y:b.y-r*1.5},{x:b.x-r*0.4,y:b.y-r*1.5}],
+      i % 2 ? '#c65a3a' : '#2f7f8f', '#0b1526', 2);
+    ctx.beginPath(); ctx.arc(b.x, b.y - r * 1.9, Math.max(2.5, r * 0.55), 0, 7);
+    ctx.fillStyle = '#ffd34d'; ctx.fill();
+    reflect(b, 56 * b.scale + 12, 'rgba(255,211,77,0.30)');
   }
 }
 
@@ -278,6 +406,7 @@ export function drawWorld(ctx, state, cam) {
       }
     }
   }
+  drawHarbour(ctx, cam, state);
   drawCarrier(ctx, cam, field.deck, state);
   if (field.beacon) { // rescue beacon + flare + survivor raft
     const p = project3d(cam, field.beacon);
@@ -337,14 +466,15 @@ export function drawWorld(ctx, state, cam) {
       line(ctx, heroP, top, '#ffd34d', 1.8);
       ctx.beginPath();
       ctx.arc(top.x, top.y, Math.hypot(heroP.x - top.x, heroP.y - top.y),
-        Math.atan2(heroP.y - top.y, heroP.x - top.x) - 0.9,
-        Math.atan2(heroP.y - top.y, heroP.x - top.x) + 0.25);
+        Math.atan2(heroP.y - top.y, heroP.x - top.x) - 0.16,
+        Math.atan2(heroP.y - top.y, heroP.x - top.x) + 0.10);
       ctx.strokeStyle = 'rgba(255,211,77,0.75)'; ctx.lineWidth = 3;
       ctx.setLineDash([10, 8]); ctx.stroke(); ctx.setLineDash([]);
     }
   }
-  // cargo pod on its pendulum cable
-  if (state.cargo.attached && heroP) {
+  // cargo pod on its pendulum cable (never on a carrier recovery: the deck
+  // approach flies clean with hook and gear, no sling load dangling below)
+  if (state.cargo.attached && heroP && state.mode !== 'deck') {
     const off = cargoOffset(state.cargo);
     const pod = { x: heroP.x + off.x * 1.5, y: heroP.y + Math.abs(off.y) * 2.1 + 34 };
     line(ctx, { x: heroP.x - 8, y: heroP.y + 16 }, pod, 'rgba(10,18,34,0.9)', 3);

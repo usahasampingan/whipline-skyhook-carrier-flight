@@ -3,7 +3,7 @@
 // step/check: deckMotion(), ilsDeviation(), gradeTrap(), stepChecklist(),
 // checkApproachModel().
 export const DECK = {
-  lengthM: 330, widthM: 76, glideslopeDeg: 3.5, wires: [1, 2, 3, 4],
+  lengthM: 560, widthM: 150, glideslopeDeg: 3.5, wires: [1, 2, 3, 4],
   idealWire: 3, maxSinkFpm: 900, approachKt: 132,
 };
 export const CHECKLISTS = {

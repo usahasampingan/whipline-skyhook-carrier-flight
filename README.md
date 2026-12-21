@@ -1,15 +1,33 @@
-# WHIPLINE: Skyhook & Carrier Flight Sim — every tether whip trades G-load for Mach surge, fuel burn & hull stress · 8 Aircraft, 24 Sorties, 8 Weather Cells, Live ATC, Rescue Beacon, 16 Contracts
+# Lantern Harbour Whip — dawn skyhook rescue over the carrier roads: a 3.8G whip buys +195 kt, paid in fuel, cable and hull · 8 aircraft, 24 sorties, 12 dispatch shifts
 
 [![make.fun](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/competitions/best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/usahasampingan/whipline-skyhook-carrier-flight/rank.svg)](https://make.fun/competitions/best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/usahasampingan/whipline-skyhook-carrier-flight/reward.svg)](https://make.fun/competitions/best-flight-game-20261220-1200)
 
-Latch a skyhook cable to a lattice pylon, harbour crane or barrage balloon,
-bank the tether into centripetal G, and release tangentially into a Mach
-surge whose wake ring stalls rival pilots. The whip is cheap speed — but
-every second of it burns fuel, fatigues the winch cable and stresses the
-hull, so each sortie is a running trade between G-load, bingo fuel and
-getting home to a pitching carrier deck.
+Lantern Harbour at dawn: a lighthouse sweeping the carrier roads, container
+ships at anchor, lantern buoys marking the channel home, and a carrier deck
+pitching offshore. Latch a skyhook cable to a lattice pylon, harbour crane
+or barrage balloon, bank the tether into centripetal G, and release
+tangentially into a Mach surge whose wake ring stalls rival pilots. The
+whip is cheap speed — but every second of it burns fuel, fatigues the winch
+cable and stresses the hull, so each sortie is a running trade between
+G-load, bingo fuel and getting home to the deck before the harbour lights
+go out.
+
+## The dispatch season (12 shifts, one moving front)
+
+You fly the harbour's dispatch roster: **12 named shifts** from First
+Lanterns to the Night Roads Final. A weather front walks the 8 biomes one
+step per shift — when it sits over your sortie it adds up to **+14 kt of
+wind**, turbulence and lost visibility, and pays **x1.6 hazard money** on
+the whip and the shift reward. Finishing a shift earns reputation
+(Deckhand → Lantern Runner → Harbour Ace → First Lantern) that unlocks the
+later shifts, and every shift the **harbour league** reshuffles: you and
+the 8 rival pilots trade points scored from their actual whip policies
+(aggression and G appetite pay, release error and front pressure tax the
+sloppy). Briefing shows the whole story — shift pips with reputation locks,
+league table with last-shift gains, front position — and **N** in briefing
+jumps to the next unlocked shift, loading its sortie, mode and weather cell.
 
 ## The flight model (all causal, all on the HUD)
 
@@ -49,6 +67,8 @@ getting home to a pitching carrier deck.
 - **5 modes, 16 contracts** (bronze/silver/gold): Skyhook Circuit,
   Rescue & Deck Recovery, Wildfire Water-Drop, ATC Corridor Run,
   Night Carrier Ops.
+- **12 dispatch shifts** over the 8 biomes with a moving weather front,
+  reputation unlocks and a 9-pilot harbour league (you + 8 rivals).
 
 ## Controls
 
@@ -64,6 +84,7 @@ getting home to a pitching carrier deck.
 | 1–5, C, F | Checklist items, panel, page |
 | L | Wing-leveller |
 | Tab / Q / E | Sortie / weather / light (menu & briefing) |
+| N | Next dispatch shift (briefing) |
 | H, U | Upgrade system / fit tier (briefing) |
 | P / M / Enter / Esc | Pause / mute / start / menu |
 
@@ -79,8 +100,10 @@ Verification (fixed seed, byte-identical across runs) proves: 24/24 sorties
 reachable on the latch graph with fuel-bingo and landing feasibility, 8/8
 weather cells measurably bend the physics, all 40 upgrade tracks improve
 monotonically across tiers, 8 rivals + 14 ATC tracks simulate NaN-free,
-16/16 contracts are gold-able, and every subsystem (tether, aero, fuel,
-damage, cargo, approach) has a measured delta assert.
+16/16 contracts are gold-able, the 12-shift dispatch season swings front
+wind by 9+ kt with x1.6 hazard pay, reputation unlocks all 12 shifts and
+the 9-pilot league genuinely reshuffles, and every subsystem (tether, aero,
+fuel, damage, cargo, approach) has a measured delta assert.
 
 ## Layout
 
@@ -99,6 +122,7 @@ game/src/sorties_biomes_24.js      24 sorties, 8 biomes, latch graph
 game/src/weather_cells_8.js        8 weather cells, light phases
 game/src/rival_pilots_ai_8.js      8 rival whip policies
 game/src/contracts_modes_16x5.js   5 modes, 16 contracts
+game/src/harbour_dispatch_season_12.js 12 shifts, moving front, rep, league
 game/src/cockpit_avionics_hud.js   horizon/AOA/tapes/radar/ILS/screens
 game/src/world_terrain_weather_3d.js deterministic Canvas2D 3D renderer
 game/src/input.js, audio.js        keyboard/mouse, procedural WebAudio

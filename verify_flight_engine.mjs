@@ -1,8 +1,10 @@
-// verify_flight_engine.mjs — headless verification of the WHIPLINE flight
-// engine. Deterministic (fixed seed): two runs print byte-identical JSON.
+// verify_flight_engine.mjs — headless verification of the Lantern Harbour
+// Whip flight engine. Deterministic (fixed seed): byte-identical JSON.
 // Solver checks: 24/24 sorties reachable with fuel-bingo + landing feasible,
 // 8/8 weather deltas, 8 aircraft x 40 upgrades monotonic, 8 rivals + 14 ATC
-// tracks NaN-free, 16/16 contracts gold-able, per-system delta asserts.
+// tracks NaN-free, 16/16 contracts gold-able, 12-shift dispatch season
+// (front wind swing, hazard pay, reputation unlocks, league movement),
+// per-system delta asserts.
 import { AIRCRAFT, UPGRADE_COUNT, checkUpgradeMonotonic, fleetStats } from './game/src/aircraft_fleet_8.js';
 import { SORTIES, checkSortieReachable } from './game/src/sorties_biomes_24.js';
 import { WEATHER_CELLS, checkWeatherDeltas } from './game/src/weather_cells_8.js';
@@ -15,6 +17,7 @@ import { checkDamageModel } from './game/src/damage_failure_model.js';
 import { checkTrafficField } from './game/src/atc_traffic_corridors.js';
 import { checkCargoPendulum } from './game/src/cargo_pendulum_mass.js';
 import { checkApproachModel } from './game/src/approach_landing_physics.js';
+import { DISPATCH_SHIFTS, checkDispatchSeason } from './game/src/harbour_dispatch_season_12.js';
 
 function mulberry32(seed) { let a = seed >>> 0; return () => {
   a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
@@ -47,6 +50,7 @@ const upgrades = checkUpgradeMonotonic();
 const rivals = checkRivalField(mulberry32(4242));
 const traffic = checkTrafficField(mulberry32(9911));
 const contracts = checkContractsCompletable();
+const dispatch = checkDispatchSeason();
 const systems = {
   tether: checkTetherPhysics(), aero: checkAeroEnvelope(), fuel: checkFuelModel(),
   damage: checkDamageModel(), cargo: checkCargoPendulum(), approach: checkApproachModel(),
@@ -54,11 +58,11 @@ const systems = {
 const counts = { aircraft: AIRCRAFT.length, upgrades: UPGRADE_COUNT,
   sorties: SORTIES.length, weatherCells: WEATHER_CELLS.length,
   rivals: RIVAL_PILOTS.length, trafficTracks: traffic.tracks,
-  modes: MODES.length, contracts: CONTRACTS.length };
+  modes: MODES.length, contracts: CONTRACTS.length, dispatchShifts: DISPATCH_SHIFTS.length };
 const checks = {
   countsExact: counts.aircraft === 8 && counts.upgrades === 40 && counts.sorties === 24
     && counts.weatherCells === 8 && counts.rivals === 8 && counts.trafficTracks === 14
-    && counts.modes === 5 && counts.contracts === 16,
+    && counts.modes === 5 && counts.contracts === 16 && counts.dispatchShifts === 12,
   sortiesReachable: reachable.ok === 24,
   fuelBingoFeasible: feasibility.fuelOk === 24,
   landingFeasible: feasibility.landingOk === feasibility.deckSorties,
@@ -69,10 +73,13 @@ const checks = {
   contractsGoldable: contracts.gold === 16,
   tetherDelta: systems.tether.ok, aeroDelta: systems.aero.ok, fuelDelta: systems.fuel.ok,
   damageDelta: systems.damage.ok, cargoDelta: systems.cargo.ok, approachDelta: systems.approach.ok,
+  dispatchFrontSwing: dispatch.frontWindSwingKt >= 9 && dispatch.hazardPayMult > dispatch.clearPayMult,
+  dispatchUnlocks: dispatch.unlockedFinal === 12 && dispatch.unlockedAtStart < 12,
+  dispatchLeague: dispatch.leagueSize === 9 && dispatch.rankMovement > 0 && dispatch.pointsFinite,
 };
-const report = { game: 'WHIPLINE: Skyhook & Carrier Flight Sim', seed: 7000,
+const report = { game: 'Lantern Harbour Whip', seed: 7000,
   counts, reachable, feasibility, weather, upgrades, rivals, traffic,
-  contracts: { gold: contracts.gold, total: contracts.total }, systems, checks,
+  contracts: { gold: contracts.gold, total: contracts.total }, dispatch, systems, checks,
   allOk: Object.values(checks).every(Boolean) };
 console.log(JSON.stringify(report, null, 2));
 if (!report.allOk) process.exit(1);

@@ -1,13 +1,16 @@
-// main.js — WHIPLINE: Skyhook & Carrier Flight Sim. Game state, fixed-step
-// simulation wiring every subsystem (tether, aero, fuel, damage, ATC,
-// cargo, deck/ILS, weather, rivals), 5 modes, menu/briefing/debrief,
+// main.js — Lantern Harbour Whip: dawn skyhook rescue over the carrier
+// roads. Game state, fixed-step simulation wiring every subsystem (tether,
+// aero, fuel, damage, ATC, cargo, deck/ILS, weather, rivals, the 12-shift
+// harbour dispatch season), 5 modes, menu/briefing/debrief,
 // deterministic seed and scripted screenshot scenes (?shot=cover|carrier|
 // rescue|briefing). Rendering: world_terrain_weather_3d + cockpit HUD.
 import { AIRCRAFT, fleetStats } from './aircraft_fleet_8.js';
 import { SORTIES, BIOMES, sortieField } from './sorties_biomes_24.js';
 import { WEATHER_CELLS, weatherAt, stepWeatherCell } from './weather_cells_8.js';
 import { spawnRivals, stepRivalPilot } from './rival_pilots_ai_8.js';
-import { MODES } from './contracts_modes_16x5.js';
+import { MODES, contractProgress } from './contracts_modes_16x5.js';
+import { newDispatchSeason, simulateDispatchTo, dispatchForSortie,
+  stepDispatchShift, unlockedShifts, DISPATCH_SHIFTS } from './harbour_dispatch_season_12.js';
 import { newTether, tryLatch, stepTetherWhip, releaseSurge, stepSurgeDecay, wakeRingStall } from './flight_physics_tether.js';
 import { newAero, stallSpeedKt, stepAeroTrimStall, cycleFlaps } from './aero_trim_stall.js';
 import { newFuel, stepFuelBurn, fuelPct, stepRefuel } from './fuel_reserve_burn.js';
@@ -34,6 +37,7 @@ const state = {
   screen: 'menu', t: 0, modeIdx: 0, aircraftIdx: 0, sortieIdx: 1, weatherIdx: 0, lightIdx: 1,
   tiers: [1, 1, 1, 1, 1], upgradeSel: 0, contractIdx: 0, paused: false, frozen: false,
   showChecklist: true, callout: '', warning: '', msg: '', score: 0, heroSize: 300,
+  dispatch: newDispatchSeason(seedBase), dispatchInfo: null, dispatchRecord: null,
   camDist: 108, camHeight: 24, camHeadingOff: -0.3, sortieTime: 0, cargoReloadT: 0,
   stats: { whips: 0, surgeKt: 0, wakeStalls: 0, rescues: 0, slingScore: 0, traps: 0,
     drops: 0, dropScore: 0, swingDegMax: 40, gates: 0, nearMiss: 0, checklists: 0,
@@ -43,6 +47,20 @@ Object.defineProperty(state, 'mode', { get: () => MODES[state.modeIdx].id });
 Object.defineProperty(state, 'sortie', { get: () => SORTIES[state.sortieIdx] });
 Object.defineProperty(state, 'aircraft', { get: () => fleetStats(state.aircraftIdx, state.tiers) });
 Object.defineProperty(state, 'biome', { get: () => BIOMES.find(b => b.id === state.sortie.biome) });
+
+function refreshDispatch() {
+  state.dispatchInfo = dispatchForSortie(state.dispatch.shiftIdx, state.sortie.biome);
+  return state.dispatchInfo;
+}
+function selectShift(idx) {
+  const shift = DISPATCH_SHIFTS[idx % DISPATCH_SHIFTS.length];
+  state.dispatch.shiftIdx = idx % DISPATCH_SHIFTS.length;
+  const found = SORTIES.findIndex(s => s.biome === shift.biome && s.mode === shift.mode);
+  if (found >= 0) state.sortieIdx = found;
+  state.modeIdx = Math.max(0, MODES.findIndex(m => m.id === shift.mode));
+  state.weatherIdx = shift.weather;
+  refreshDispatch();
+}
 
 function objectiveText() {
   const m = MODES[state.modeIdx], s = state.stats;
@@ -82,15 +100,25 @@ function startSortie(startFuelPct = 0.82) {
   state.activeChecklist = state.mode === 'deck' ? state.checklistLanding : state.checklistTakeoff;
   state.wx = weatherAt(state.weatherIdx, 0, 0);
   state.adf = null; state.ils = null; state.nearestTraffic = null; state.nearestNm = 9.9;
-  state.atcLine = 'ATC: WHIPLINE cleared skyhook block FL040-FL080';
+  state.atcLine = 'ATC: Lantern Harbour cleared skyhook block FL040-FL080';
   state.callout = ''; state.warning = ''; state.msg = 'Space near a pylon to latch the skyhook';
   state.score = 0; state.sortieTime = 0; state.paused = false; state.rescued = false;
   state.objectiveText = objectiveText();
+  state.dispatchAdvanced = false; state.dispatchRecord = null;
+  refreshDispatch();
   state.screen = 'fly';
 }
 
 function finishSortie(ok, title, line) {
   state.resultOk = ok; state.resultTitle = title; state.resultLine = line;
+  if (!state.dispatchAdvanced) {
+    state.dispatchAdvanced = true;
+    const golds = contractProgress(state.stats).filter(c => c.grade === 'gold').length;
+    const rec = stepDispatchShift(state.dispatch, { ok, score: state.score, golds });
+    state.dispatchRecord = rec;
+    state.resultLine += ` · shift ${rec.shiftIdx + 1} paid ${rec.credits} cr, rep ${rec.reputation}, league #${rec.playerRank}`;
+    refreshDispatch();
+  }
   state.stats.fuelLeftPct = fuelPct(state.fuel);
   state.stats.swingDegMax = Math.min(state.stats.swingDegMax, Math.round(state.cargo.peakDeg) || 40);
   state.screen = 'debrief';
@@ -120,6 +148,11 @@ function stepSim(dt) {
   }
   // weather forcing
   state.wx = weatherAt(state.weatherIdx, p.z, state.t);
+  if (state.dispatchInfo) { // dispatch front: wind, turbulence, visibility
+    state.wx.windKt += state.dispatchInfo.windDeltaKt;
+    state.wx.turbulence = Math.min(1, state.wx.turbulence + state.dispatchInfo.turbulenceDelta);
+    state.wx.visibilityNm = Math.max(2, state.wx.visibilityNm + state.dispatchInfo.visibilityDeltaNm);
+  }
   const wxd = stepWeatherCell(state.wx, p, dt);
   p.headwindKt = wxd.headwindKt; p.crosswindKt = wxd.crosswindKt; p.ice = wxd.icing;
   if (wxd.lightningHit && Math.random() < 0.3) { applyLightning(state.dmg); audio.playCue('warn'); }
@@ -215,7 +248,7 @@ function handleFlyKeys() {
     if (state.tether.latched) {
       const bonus = releaseSurge(state.tether, state.plane);
       state.stats.whips++; state.stats.surgeKt = Math.max(state.stats.surgeKt, Math.round(state.plane.speedKt));
-      state.score += bonus * 4;
+      state.score += Math.round(bonus * 4 * (state.dispatchInfo ? state.dispatchInfo.rewardMult : 1));
       const stalled = wakeRingStall(state.plane, [...state.rivals, ...state.traffic]);
       state.stats.wakeStalls += stalled.length;
       state.callout = `${state.tether.peakG.toFixed(1)}G WHIP • +${bonus} KT`;
@@ -265,7 +298,7 @@ function handleMenuKeys() {
     state.modeIdx = (state.modeIdx + MODES.length - 1) % MODES.length;
   if (consumePress(input, 'ArrowRight')) state.aircraftIdx = (state.aircraftIdx + 1) % AIRCRAFT.length;
   if (consumePress(input, 'ArrowLeft')) state.aircraftIdx = (state.aircraftIdx + AIRCRAFT.length - 1) % AIRCRAFT.length;
-  if (consumePress(input, 'Tab')) state.sortieIdx = (state.sortieIdx + 1) % SORTIES.length;
+  if (consumePress(input, 'Tab')) { state.sortieIdx = (state.sortieIdx + 1) % SORTIES.length; refreshDispatch(); }
   if (consumePress(input, 'KeyQ')) state.weatherIdx = (state.weatherIdx + 1) % WEATHER_CELLS.length;
   if (consumePress(input, 'KeyE')) state.lightIdx = (state.lightIdx + 1) % 3;
   if (consumePress(input, 'Enter') || consumePress(input, 'KeyH')) state.screen = 'brief';
@@ -276,11 +309,13 @@ function handleMenuKeys() {
   }
 }
 function handleBriefKeys() {
-  if (consumePress(input, 'Tab')) state.sortieIdx = (state.sortieIdx + 1) % SORTIES.length;
+  if (consumePress(input, 'Tab')) { state.sortieIdx = (state.sortieIdx + 1) % SORTIES.length; refreshDispatch(); }
   if (consumePress(input, 'KeyQ')) state.weatherIdx = (state.weatherIdx + 1) % WEATHER_CELLS.length;
   if (consumePress(input, 'KeyE')) state.lightIdx = (state.lightIdx + 1) % 3;
   if (consumePress(input, 'ArrowRight')) state.aircraftIdx = (state.aircraftIdx + 1) % AIRCRAFT.length;
   if (consumePress(input, 'ArrowLeft')) state.aircraftIdx = (state.aircraftIdx + AIRCRAFT.length - 1) % AIRCRAFT.length;
+  if (consumePress(input, 'KeyN')) // next unlocked shift only; rep gates the roster
+    selectShift((state.dispatch.shiftIdx + 1) % unlockedShifts(state.dispatch.reputation));
   if (consumePress(input, 'KeyH')) state.upgradeSel = (state.upgradeSel + 1) % 5;
   if (consumePress(input, 'KeyU')) state.tiers[state.upgradeSel] = Math.min(3, state.tiers[state.upgradeSel] + 1);
   if (consumePress(input, 'Enter')) { audio.unlock(); startSortie(); }
@@ -294,11 +329,13 @@ function setupShot(kind) {
     state.modeIdx = 1; state.sortieIdx = 2; state.aircraftIdx = 1;
     state.weatherIdx = 4; state.lightIdx = 2; state.tiers = [2, 1, 2, 2, 3];
     state.stats = { ...state.stats, whips: 6, surgeKt: 402, traps: 2, checklists: 3 };
+    state.dispatch = simulateDispatchTo(seedBase, 7); // shift 8, rep 54, league #4
     startSortie(); state.screen = 'brief'; state.t = 4.2; return;
   }
   if (kind === 'cover') {
     state.modeIdx = 0; state.sortieIdx = 1; state.aircraftIdx = 0;
     state.weatherIdx = 0; state.lightIdx = 1; state.tiers = [2, 2, 1, 1, 1];
+    state.dispatch = simulateDispatchTo(seedBase, 4); // front over the harbour
     startSortie(0.44);
     const p = state.plane;
     p.heading = 0.42; p.x = 0; p.y = 470; p.z = 1800; p.roll = 0.66; p.pitch = 0.06;
@@ -326,6 +363,11 @@ function setupShot(kind) {
     trf.x = p.x + fwd.x * 1150 - right.x * 620; trf.y = 560; trf.z = p.z + fwd.z * 1150 - right.z * 620;
     trf.heading = p.heading + 0.5; trf.label = 'TRF-04 • 0.6 NM';
     state.nearestTraffic = trf; state.nearestNm = 0.6;
+    // declutter: only TRF-04, the crane and one lattice tower stay in frame
+    state.traffic.forEach((t, i) => { if (i !== 3) { t.z = p.z - 4200; t.label = null; } });
+    state.rivals.forEach(r => { r.z = p.z - 4200; });
+    state.field.rings.forEach(r => { r.z = p.z - 4200; });
+    state.field.pylons.forEach((py, i) => { if (i > 1) py.z = p.z - 4200; });
     state.adf = { relRad: 0.55, rangeNm: 1.2, inRange: true, signal: 0.9 };
     state.callout = '3.8G WHIP • +195 KT';
     state.objectiveText = 'Skyhook Circuit: 3/5 — latch · whip · release';
@@ -340,10 +382,16 @@ function setupShot(kind) {
   if (kind === 'carrier') {
     state.modeIdx = 4; state.sortieIdx = 4; state.aircraftIdx = 2;
     state.weatherIdx = 4; state.lightIdx = 2; state.tiers = [1, 1, 2, 3, 2];
+    state.dispatch = simulateDispatchTo(seedBase, 5); // front over the carrier
     startSortie(0.31);
     const p = state.plane, d = state.field.deck;
-    p.x = d.x + 22; p.y = 132; p.z = d.z - 720; p.heading = 0.03; p.roll = -0.14;
-    p.pitch = 0.03; p.speedKt = 138; p.throttle = 0.58; p.vsiFpm = -640; p.altFt = 2300;
+    // Behind-above approach staging: 560 m astern on the 3.5-degree ramp
+    // (ILS 0.30 NM, +0.3 dot), camera high and pitched down so the deck
+    // reads as a dark trapezoid narrowing to the bow — stern edge spans
+    // x540-804/y452-459, bow x656-749/y345, island top (767,241), hero
+    // whole at (640,545) below the stern, nose toward the deck.
+    p.x = d.x + 14; p.y = 78; p.z = d.z - 560; p.heading = 0.03; p.roll = -0.12;
+    p.pitch = 0.03; p.speedKt = 138; p.throttle = 0.58; p.vsiFpm = -640; p.altFt = 764;
     state.aero.gearDown = true; state.aero.flapIdx = 3; state.aero.trimDeg = 2.0; state.aero.aoaDeg = 9;
     state.dmg.hull = Math.round(state.dmg.hullMax * 0.86); state.dmg.cablePct = 91;
     state.fuel.flowKgMin = 41;
@@ -355,9 +403,13 @@ function setupShot(kind) {
     state.nearestTraffic = state.traffic[0]; state.nearestNm = 1.4;
     state.callout = 'ILS LOCK • ON GLIDESLOPE';
     state.objectiveText = 'Night Carrier Ops: 0/1 — fly ILS · catch 3-wire';
-    state.atcLine = 'ATC: deck pitching +2.1 M, wind 36 KT, call the ball';
+    state.atcLine = 'ATC: deck pitching, front +14 KT, call the ball';
     state.msg = 'ARRESTOR: WIRE 3 ARMED · SINK 640 FPM';
-    state.heroSize = 238; state.camDist = 128; state.camHeight = 56; state.camHeadingOff = -0.2;
+    state.heroSize = 205; state.camDist = 160; state.camHeight = 60; state.camHeadingOff = -0.14;
+    state.camPitch = -0.18;
+    state.traffic.forEach(t => { t.z = p.z - 4200; t.label = null; });
+    state.rivals.forEach(r => { r.z = p.z - 4200; });
+    state.field.rings.forEach(r => { r.z = p.z - 4200; });
     state.hideRivalLabels = true;
     state.t = 8.0; p.t = 8.0;
     return;
@@ -365,6 +417,7 @@ function setupShot(kind) {
   if (kind === 'rescue') {
     state.modeIdx = 1; state.sortieIdx = 2; state.aircraftIdx = 1;
     state.weatherIdx = 1; state.lightIdx = 1; state.tiers = [1, 2, 2, 1, 3];
+    state.dispatch = simulateDispatchTo(seedBase, 10); // front nearby, pay x1.4
     startSortie(0.38);
     const p = state.plane;
     p.heading = 0.3; p.x = 240; p.y = 390; p.z = 4300; p.roll = 0.5; p.pitch = 0.04;
@@ -391,6 +444,10 @@ function setupShot(kind) {
     state.activeChecklist = state.checklistTakeoff; state.showChecklist = false;
     state.adf = { relRad: 0.3, rangeNm: 0.3, inRange: true, signal: 1 };
     state.nearestTraffic = trf; state.nearestNm = 0.8;
+    state.traffic.forEach((t, i) => { if (i !== 5) { t.z = p.z - 4200; t.label = null; } });
+    state.rivals.forEach((r, i) => { if (i !== 0) r.z = p.z - 4200; });
+    state.field.rings.forEach(r => { r.z = p.z - 4200; });
+    state.field.pylons.forEach(py => { py.z = p.z - 4200; });
     state.callout = 'BCN 0.3 NM • HULL 68%';
     state.warning = 'WINCH FATIGUE';
     state.objectiveText = 'Rescue & Deck: 0/1 — home on beacon flare';
@@ -428,7 +485,7 @@ function frame(now) {
   if (state.screen === 'menu') drawMenu(ctx, state);
   else if (state.screen === 'brief') drawBriefing(ctx, state);
   else {
-    const cam = makeCamera(state.plane, state.camDist, state.camHeight, state.camHeadingOff);
+    const cam = makeCamera(state.plane, state.camDist, state.camHeight, state.camHeadingOff, state.camPitch);
     drawWorld(ctx, state, cam);
     drawHud(ctx, state);
     if (state.screen === 'debrief') drawDebrief(ctx, state);
